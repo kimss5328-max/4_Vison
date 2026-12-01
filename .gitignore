@@ -26,3 +26,5 @@ backup/
 *.pth
 *.onnx
 *.engine
+runs/
+*.log
