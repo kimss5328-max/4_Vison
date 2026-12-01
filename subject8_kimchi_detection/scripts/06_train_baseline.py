@@ -40,6 +40,7 @@ def parse_args():
     p = argparse.ArgumentParser(description="Baseline 학습 (17.3)")
     p.add_argument("--epochs", type=int, default=BASELINE["epochs"], help="시험 실행 때만 바꿈")
     p.add_argument("--name", default=BASELINE["name"], help="시험 실행 때만 바꿈")
+    p.add_argument("--data", default=BASELINE["data_yaml"], help="데이터셋 yaml (v2 학습 때만 바꿈)")
     return p.parse_args()
 
 
@@ -100,8 +101,7 @@ def check_outputs(save_dir, epochs):
 
 def main():
     args = parse_args()
-    cfg = {**BASELINE, "epochs": args.epochs, "name": args.name}
-
+    cfg = {**BASELINE, "epochs": args.epochs, "name": args.name, "data_yaml": args.data}
     expected_dir = check_inputs(cfg)
     print("학습 조건:", cfg)
 
