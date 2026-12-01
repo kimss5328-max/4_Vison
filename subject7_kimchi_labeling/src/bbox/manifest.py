@@ -86,3 +86,14 @@ def upsert(path, row):
         w.writeheader()
         w.writerows({c: r.get(c, "") for c in MANIFEST_HEADER} for r in rows)
     os.replace(tmp, path)                   # 다 쓴 뒤 한 번에 교체
+
+
+def find_row_by_name(path, file_name):
+    """파일명만으로 행 찾기 — 같은 파일명이 정확히 1행일 때만 반환 (0개·2개 이상이면 None)
+    데이터셋·split 이 manifest 와 다른 폴더(예: data/final)에서 화면 표시용으로만 사용"""
+    try:
+        rows = read_rows(path)
+    except (OSError, ManifestFormatError):
+        return None
+    hits = [r for r in rows if r.get("file_name", "") == file_name]
+    return hits[0] if len(hits) == 1 else None

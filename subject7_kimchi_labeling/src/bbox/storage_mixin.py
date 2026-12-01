@@ -505,7 +505,11 @@ class StorageMixin:
         """이 이미지의 현재 manifest 행 (없으면 None)"""
         if not self.P(p)["out_dir"]:
             return None
-        return manifest.find_row(self.manifest_path(self.P(p)), *self.manifest_key(p))
+        path = self.manifest_path(self.P(p))
+        row = manifest.find_row(path, *self.manifest_key(p))
+        if row is None:
+            row = manifest.find_row_by_name(path, os.path.basename(p))
+        return row
 
     def _update_manifest(self, p, stage, person):
         """저장 1회 → 이 이미지 행을 최신 값으로 덮어씀. 실패해도 라벨 저장은 유지하고 경고만"""
