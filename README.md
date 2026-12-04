@@ -1,71 +1,140 @@
-# 조각김치 이물검출 프로젝트 (교과 7 & 교과 8 통합 저장소)
+# 조각김치 이물검출 검사 서비스
 
-본 저장소는 **교과 7 (조각김치 이물검출 라벨링 프로그램)**과 **교과 8 (Vision 기반 객체검출 모듈)**의 수행 프로그램을 최상위 폴더별로 명확히 분리하여 구성한 프로젝트입니다.
+학습한 이물검출 모델을 웹 서비스로 연결하는 저장소입니다.
+Django(DRF)가 요청을 받아 AI 서버(FastAPI)를 호출하고, 결과를 돌려줍니다.
+
+> 교과 7 라벨링 프로그램(`subject7_kimchi_labeling/`)은 이 브랜치에서 제외했습니다. 필요하면 `main` 브랜치에서 확인하세요.
 
 ---
 
-## 1. 전체 파이프라인 구조
+## 1. 폴더 구조
 
 ```text
-[교과 7: subject7_kimchi_labeling]
-  - 조각김치 이미지 900장 BBox / Class 라벨링 및 검수
-  - 자동 검사(Validation) 및 검수 단계 워크플로우 (pass / edited / review / final)
-  - 최종 검수 승인 완료 데이터셋 추출 (data/final: JPG 900장 + TXT 900개)
-                  │
-                  ▼ (Handoff)
-[교과 8: subject8_kimchi_detection]
-  - 교과 7 FINAL 데이터 수령 및 층화 분할 (Train 600 / Val 100 / Test 100 / Holdout 100)
-  - Split Freeze 검증 (split_manifest.csv)
-  - YOLO11n Baseline 모델 학습 (1920 해상도, 100 epochs, seed 0)
-  - Validation 평가 및 오검출/미검출 실패분석 (Failure Analysis)
-  - 개선 실험 및 최종 모델 선정
+4_Vison/
+├─ model/
+│  └─ subject8_kimchi_detection/   YOLO 학습·평가 코드 (교과 8)
+├─ drf/                            Django + DRF 서버 (포트 8000)
+│  ├─ config/                      설정(settings.py)·주소(urls.py)
+│  ├─ kimchi/                      사용자(User) 등 검사 데이터
+│  └─ ai_gateway/                  AI 서버 호출 담당
+└─ ai_service/                     FastAPI AI 서버 (포트 8001, 지금은 더미 응답)
+```
+
+## 2. 요청 흐름
+
+```text
+클라이언트(Postman·curl, 이후 브라우저)
+  → drf/config/urls.py → ai_gateway/urls.py → views.py → services.py
+  → ai_service/main.py (/predict) → JSON 응답
 ```
 
 ---
 
-## 2. 최상위 디렉토리 안내
+## 3. 처음 세팅 (WSL Ubuntu, Python 3.10 기준)
 
-| 디렉토리 | 교과 | 내용 | 실행 진입점 |
-|---|---|---|---|
-| [`subject7_kimchi_labeling/`](subject7_kimchi_labeling/) | **교과 7** | Tkinter 기반 조각김치 이물 라벨링 및 검수 도구 | `python main.py` |
-| [`subject8_kimchi_detection/`](subject8_kimchi_detection/) | **교과 8** | Ultralytics YOLO11 기반 이물 객체검출 모듈 | `python scripts/06_train_baseline.py` |
+### 3-1. uv 설치 (한 번만)
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv --version
+```
+
+### 3-2. Django 서버 세팅
+
+```bash
+cd drf
+uv venv
+source .venv/bin/activate
+uv pip install -r requirements.txt
+cp .env.example .env
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+
+출력된 키를 `drf/.env`의 `SECRET_KEY='...'` 따옴표 안에 붙여 넣은 뒤:
+
+```bash
+python manage.py migrate
+```
+
+### 3-3. AI 서버 세팅
+
+```bash
+cd ai_service
+uv venv
+source .venv/bin/activate
+uv pip install -r requirements.txt
+```
 
 ---
 
-## 3. 교과별 빠른 시작 (Quick Start)
+## 4. 실행 (터미널 2개)
 
-### 3-1. [교과 7] 조각김치 라벨링 프로그램 실행
+| 터미널 | 위치 | 명령 |
+|---|---|---|
+| 1 | `ai_service/` | `source .venv/bin/activate` → `uvicorn main:app --port 8001 --reload` |
+| 2 | `drf/` | `source .venv/bin/activate` → `python manage.py runserver 8000` |
+
+서버를 켠 터미널은 닫지 마세요. 닫으면 서버도 꺼집니다.
+
+## 5. 동작 확인 (터미널 3)
 
 ```bash
-cd subject7_kimchi_labeling
-pip install -r requirements.txt
-python main.py
+curl http://127.0.0.1:8000/api/ai/health/
+echo test > /tmp/test.jpg
+curl -F "file=@/tmp/test.jpg" http://127.0.0.1:8000/api/ai/predict/
 ```
-* 상세 사용법 및 산출물 안내: [`subject7_kimchi_labeling/README.md`](subject7_kimchi_labeling/README.md)
 
-### 3-2. [교과 8] YOLO11 객체검출 학습 및 평가
+| 확인 | 기대 결과 |
+|---|---|
+| health | 200 `{"status":"ok","model_key":"kimchi_yolo_v1"}` |
+| predict + 파일 | 200, `detections` 3개 (더미) |
+| predict, 파일 없음 | 400 `FILE_REQUIRED` |
+| AI 서버를 끄고 health | 503 `AI_SERVER_DOWN` |
+
+---
+
+## 6. API 목록
+
+| 메서드 | 주소 | 설명 |
+|---|---|---|
+| GET | `/api/ai/health/` | AI 서버 연결 확인 |
+| POST | `/api/ai/predict/` | form-data `file`에 이미지 1장 → 추론 결과 JSON |
+
+오류 응답 형식 (모든 API 공통):
+
+```json
+{"error": {"code": "AI_SERVER_DOWN", "message": "AI 서버에 연결할 수 없습니다"}}
+```
+
+| code | HTTP | 상황 |
+|---|---|---|
+| FILE_REQUIRED | 400 | 요청에 file 없음 |
+| AI_BAD_RESPONSE | 502 | AI 서버 오류 응답 또는 JSON 아님 |
+| AI_SERVER_DOWN | 503 | AI 서버에 연결 안 됨 |
+| AI_TIMEOUT | 504 | AI 서버가 5초 안에 응답 없음 |
+
+---
+
+## 7. 교과 8 — YOLO 학습·평가
 
 ```bash
-cd subject8_kimchi_detection
+cd model/subject8_kimchi_detection
 pip install -r requirements.txt
-
-# 1. Split Freeze 확인 (미리보기 · 파일 변경 없음)
 python scripts/03_build_split.py --include all --counts 600 100 100 100
-
-# 2. Baseline 모델 학습 (WSL/GPU 환경 권장)
 mkdir -p runs
 python -u scripts/06_train_baseline.py 2>&1 | tee runs/baseline_v1.log
-
-# 3. Validation 평가
 yolo val model=models/final/final_best.pt data=configs/dataset.yaml split=val imgsz=1920 batch=3
 ```
-* 상세 실행 스크립트 및 모델 지표: [`subject8_kimchi_detection/README.md`](subject8_kimchi_detection/README.md)
+
+상세: [`model/subject8_kimchi_detection/README.md`](model/subject8_kimchi_detection/README.md)
 
 ---
 
-## 4. 데이터 보안 및 NDA 지침
+## 8. 데이터 보안 및 NDA 지침
 
 * 기업 제공 원본 데이터셋(`.jpg`, `.png`, `.txt`), 학습 가중치(`.pt`), 시각화 결과물은 보안 및 NDA 규정에 따라 Git 추적에서 제외됩니다.
-* 각 폴더 내 `manifests/` 대장 및 `reports/` 문서에는 수치, 통계, 분석 내용만 기록됩니다.
-## 5. 시연 동영상
+* `.env`(비밀 키), `db.sqlite3`, `.venv/`도 Git에 올리지 않습니다. 팀원은 `.env.example`을 복사해 각자 만듭니다.
+
+## 9. 시연 동영상
+
 https://www.youtube.com/watch?v=P24SH9Q0_8k
