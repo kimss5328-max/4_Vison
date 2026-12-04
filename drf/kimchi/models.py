@@ -1,9 +1,144 @@
-from django.contrib.auth.models import AbstractUser
+"""
+김치 이물 검사 서비스 — kimchi/models.py
+기준: Step 6 · 6-1 테이블 명세서 (테이블 7개, InferenceFeedback 제외)
+
+공통 규칙
+- id 컬럼은 적지 않아도 자동 생성 (BIGINT 자동 증가). InspectionJob만 UUID로 직접 지정
+- ForeignKey 이름 뒤에 _id가 붙어서 DB 컬럼이 됨  (user → user_id)
+- on_delete는 임시로 전부 CASCADE (팀 회의 후 image, ai_model은 PROTECT 검토)
+"""
+
+import uuid
+
+from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.db import models
+from django.utils import timezone
 
 
-class User(AbstractUser):
-    """사용자 1명 (06 문서 kimchi_user)"""
+# =============================================================================
+# 1. kimchi_user — 사용자 1명
+# =============================================================================
+class UserManager(BaseUserManager):
+    """사용자를 만들어 주는 도구 (테이블 아님). 비밀번호를 암호화해서 저장한다."""
 
-    # True = 관리자, False = 작업자
-    is_director = models.BooleanField(default=False)
+    # 일반 작업자 만들기
+    def create_user(self, username, password=None):
+        if not username:
+            raise ValueError("username은 필수입니다.")
+        user = self.model(username=username)
+        user.set_password(password)           # 비밀번호 암호화
+        user.save(using=self._db)             # DB 저장
+        return user
+
+    # 관리자 만들기 (python manage.py createsuperuser 가 호출)
+    def create_superuser(self, username, password=None):
+        user = self.create_user(username, password)   # 작업자로 먼저 만들고
+        user.is_director = True                       # 관리자로 바꿔서
+        user.save(using=self._db)                     # 다시 저장
+        return user
+
+
+class User(AbstractBaseUser):
+    # id                                       자동 생성
+    # password                                 AbstractBaseUser가 만들어 줌
+    username = models.CharField(max_length=150, unique=True)      # 아이디 (UK)
+    is_director = models.BooleanField(default=False)              # True = 관리자
+    date_joined = models.DateTimeField(default=timezone.now)      # 가입일
+
+    last_login = None                     # 명세서에 없는 컬럼이라 제거
+
+    objects = UserManager()               # User.objects.create_user() 연결
+    USERNAME_FIELD = "username"           # 로그인 아이디로 쓸 컬럼
+    REQUIRED_FIELDS = []                  # createsuperuser가 더 물어볼 항목 없음
+
+    # ---- Django 관리자(/admin/) 로그인용 (DB 컬럼 아님) ----
+    # /admin/은 is_staff, has_perm, has_module_perms를 찾는다.
+    # 컬럼을 늘리지 않고 is_director 값으로 대신 답한다.
+    @property
+    def is_staff(self):
+        return self.is_director
+
+    def has_perm(self, perm, obj=None):
+        return self.is_director
+
+    def has_module_perms(self, app_label):
+        return self.is_director
+
+
+# =============================================================================
+# 2. kimchi_uploadedimage — 업로드 이미지 1장
+# =============================================================================
+class UploadedImage(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)          # user_id (FK)
+    folder_name = models.CharField(max_length=255)                    # 작업자가 선택한 폴더
+    original_name = models.CharField(max_length=255)                  # 원본 파일명
+    file_path = models.FileField(upload_to="uploads/", max_length=255)  # media 기준 경로
+    uploaded_at = models.DateTimeField(auto_now_add=True)             # 업로드 시간
+
+
+# =============================================================================
+# 3. kimchi_aimodel — AI 모델 1개
+# =============================================================================
+class AIModel(models.Model):
+    model_key = models.CharField(max_length=50, unique=True)          # 예: kimchi_yolo_v1 (UK)
+    version = models.CharField(max_length=20)                         # 예: v1.0
+    status = models.CharField(
+        max_length=8,
+        choices=[("ACTIVE", "ACTIVE"), ("INACTIVE", "INACTIVE")],
+        default="ACTIVE",
+    )
+
+
+# =============================================================================
+# 4. kimchi_device — 검사 장치 1대
+# =============================================================================
+class Device(models.Model):
+    device_code = models.CharField(max_length=50, unique=True)        # 예: PC-01 (UK)
+    device_type = models.CharField(
+        max_length=6,
+        choices=[("PC", "PC"), ("CAMERA", "CAMERA")],
+    )
+
+
+# =============================================================================
+# 5. kimchi_inspectionjob — 검사 요청 1회
+# =============================================================================
+class InspectionJob(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)  # UUID PK
+    request_id = models.CharField(max_length=64, unique=True)         # 중복 클릭 방지 키 (UK)
+    user = models.ForeignKey(User, on_delete=models.CASCADE)          # user_id (FK)
+    image = models.ForeignKey(UploadedImage, on_delete=models.CASCADE)  # image_id (FK) ※PROTECT 검토
+    status = models.CharField(
+        max_length=7,
+        choices=[("PENDING", "PENDING"), ("SUCCESS", "SUCCESS"), ("FAILED", "FAILED")],
+        default="PENDING",
+    )
+    durations_ms = models.JSONField(null=True, blank=True)            # {"ai_http":420,"inference":14,"total":510}
+    created_at = models.DateTimeField(auto_now_add=True)              # 요청 시간
+
+
+# =============================================================================
+# 6. kimchi_inferenceevent — 검사 결과 1건
+# =============================================================================
+class InferenceEvent(models.Model):
+    event_id = models.CharField(max_length=64, unique=True)           # 결과 키 (UK)
+    job = models.OneToOneField(InspectionJob, on_delete=models.CASCADE)  # job_id (FK + UK) 요청 1건당 결과 1건
+    ai_model = models.ForeignKey(AIModel, on_delete=models.CASCADE)   # ai_model_id (FK) ※PROTECT 검토
+    decision = models.CharField(
+        max_length=7,
+        choices=[("OK", "OK"), ("NG", "NG"), ("UNKNOWN", "UNKNOWN")],
+    )
+    threshold = models.FloatField()                                   # 판정 신뢰도 기준 (0~1)
+    recorded_at = models.DateTimeField(default=timezone.now)          # 기록 시간
+
+
+# =============================================================================
+# 7. kimchi_detectionresult — 검출 이물 1개
+# =============================================================================
+class DetectionResult(models.Model):
+    inference_event = models.ForeignKey(InferenceEvent, on_delete=models.CASCADE)  # inference_event_id (FK)
+    class_id = models.SmallIntegerField()                             # 0~6
+    label = models.CharField(max_length=50)                           # 클래스 이름
+    confidence = models.FloatField()                                  # 0~1
+    box = models.JSONField()                                          # [x1, y1, x2, y2] px
+    is_valid = models.BooleanField()                                  # confidence ≥ threshold면 True
