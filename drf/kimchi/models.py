@@ -1,6 +1,7 @@
 """
 김치 이물 검사 서비스 — kimchi/models.py
 기준: Step 6 · 6-1 테이블 명세서 (테이블 7개, InferenceFeedback 제외)
+      Step 6 · 6-2 제약조건·인덱스 (각 클래스의 class Meta)
 
 공통 규칙
 - id 컬럼은 적지 않아도 자동 생성 (BIGINT 자동 증가). InspectionJob만 UUID로 직접 지정
@@ -12,6 +13,7 @@ import uuid
 
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.db import models
+from django.db.models import Q
 from django.utils import timezone
 
 
@@ -88,6 +90,15 @@ class AIModel(models.Model):
         default="ACTIVE",
     )
 
+    class Meta:
+        constraints = [
+            # 6-2 CHECK: status는 ACTIVE, INACTIVE 중 하나
+            models.CheckConstraint(
+                condition=Q(status__in=["ACTIVE", "INACTIVE"]),
+                name="ck_aimodel_status",
+            ),
+        ]
+
 
 # =============================================================================
 # 4. kimchi_device — 검사 장치 1대
@@ -98,6 +109,15 @@ class Device(models.Model):
         max_length=6,
         choices=[("PC", "PC"), ("CAMERA", "CAMERA")],
     )
+
+    class Meta:
+        constraints = [
+            # 6-2 CHECK: device_type은 PC, CAMERA 중 하나
+            models.CheckConstraint(
+                condition=Q(device_type__in=["PC", "CAMERA"]),
+                name="ck_device_type",
+            ),
+        ]
 
 
 # =============================================================================
@@ -116,6 +136,15 @@ class InspectionJob(models.Model):
     durations_ms = models.JSONField(null=True, blank=True)            # {"ai_http":420,"inference":14,"total":510}
     created_at = models.DateTimeField(auto_now_add=True)              # 요청 시간
 
+    class Meta:
+        constraints = [
+            # 6-2 CHECK: status는 PENDING, SUCCESS, FAILED 중 하나
+            models.CheckConstraint(
+                condition=Q(status__in=["PENDING", "SUCCESS", "FAILED"]),
+                name="ck_job_status",
+            ),
+        ]
+
 
 # =============================================================================
 # 6. kimchi_inferenceevent — 검사 결과 1건
@@ -131,6 +160,26 @@ class InferenceEvent(models.Model):
     threshold = models.FloatField()                                   # 판정 신뢰도 기준 (0~1)
     recorded_at = models.DateTimeField(default=timezone.now)          # 기록 시간
 
+    class Meta:
+        constraints = [
+            # 6-2 CHECK: decision은 OK, NG, UNKNOWN 중 하나
+            models.CheckConstraint(
+                condition=Q(decision__in=["OK", "NG", "UNKNOWN"]),
+                name="ck_event_decision",
+            ),
+            # 6-2 CHECK: threshold는 0 이상 1 이하
+            models.CheckConstraint(
+                condition=Q(threshold__gte=0) & Q(threshold__lte=1),
+                name="ck_event_threshold_0_1",
+            ),
+        ]
+        indexes = [
+            # 6-2 INDEX: 날짜별 조회 (daily_inspection_summary)
+            models.Index(fields=["recorded_at"], name="ix_event_recorded"),
+            # 6-2 INDEX: 판정별 기간 조회
+            models.Index(fields=["decision", "recorded_at"], name="ix_event_decision_rec"),
+        ]
+
 
 # =============================================================================
 # 7. kimchi_detectionresult — 검출 이물 1개
@@ -142,3 +191,21 @@ class DetectionResult(models.Model):
     confidence = models.FloatField()                                  # 0~1
     box = models.JSONField()                                          # [x1, y1, x2, y2] px
     is_valid = models.BooleanField()                                  # confidence ≥ threshold면 True
+
+    class Meta:
+        constraints = [
+            # 6-2 CHECK: confidence는 0 이상 1 이하
+            models.CheckConstraint(
+                condition=Q(confidence__gte=0) & Q(confidence__lte=1),
+                name="ck_det_confidence_0_1",
+            ),
+            # 6-2 CHECK: class_id는 0 이상 6 이하
+            models.CheckConstraint(
+                condition=Q(class_id__gte=0) & Q(class_id__lte=6),
+                name="ck_det_class_id_0_6",
+            ),
+        ]
+        indexes = [
+            # 6-2 INDEX: 불량 유형별 집계 (daily_defect_summary)
+            models.Index(fields=["class_id", "is_valid"], name="ix_det_class_valid"),
+        ]

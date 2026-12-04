@@ -1,0 +1,16 @@
+services:
+  db:
+    image: postgres:16
+    container_name: kimchi_postgres
+    restart: always
+    environment:
+      POSTGRES_DB: kimchi_db
+      POSTGRES_USER: kimchi_user
+      POSTGRES_PASSWORD: kimchi1234
+    ports:
+      - "5433:5432"
+    volumes:
+      - kimchi_postgres_data:/var/lib/postgresql/data
+
+volumes:
+  kimchi_postgres_data:

@@ -1,2 +1,32 @@
-# 사용자 페이지(inspector/) 등 kimchi 앱 주소를 추가할 자리
-urlpatterns = []
+"""
+kimchi 앱 주소 — 08 API 2절 (path 9개, ImageView는 path 1개로 GET·POST 처리)
+config/urls.py에서 path("", include("kimchi.urls"))로 연결되어 있다.
+"""
+
+from django.conf import settings
+from django.urls import path, re_path
+from django.views.static import serve
+
+from . import views
+
+app_name = "kimchi"
+
+urlpatterns = [
+    # 사용자 페이지
+    path("inspector/", views.inspector, name="inspector"),                  # 1 GET  HTML
+    path("inspector/images/", views.ImageView.as_view(), name="images"),    # 2 POST 업로드 / 3 GET 목록
+    path("inspector/inspect/", views.inspect, name="inspect"),              # 4 POST 추론
+    # 계정
+    path("accounts/signup/", views.signup, name="signup"),                  # 5 POST
+    path("accounts/login/", views.login_view, name="login"),                # 6 POST
+    path("accounts/logout/", views.logout_view, name="logout"),             # 7 POST
+    # 관리자 페이지
+    path("dashboard/", views.dashboard, name="dashboard"),                  # 8 GET  HTML
+    path("dashboard/stats/", views.dashboard_stats, name="dashboard_stats"),  # 9 GET  통계
+]
+
+# 개발 서버(DEBUG=True)에서만 업로드 이미지 /media/... 주소를 연다
+if settings.DEBUG:
+    urlpatterns += [
+        re_path(r"^media/(?P<path>.*)$", serve, {"document_root": settings.MEDIA_ROOT}),
+    ]
