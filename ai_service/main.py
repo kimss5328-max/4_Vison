@@ -5,6 +5,7 @@
 - YOLO로 검출만 돌려준다. 판정(is_valid, OK/NG/UNKNOWN)과 DB 저장은 Django가 한다.
 - 응답 형식: 02 데이터정의서 2-2 / API 명세서 7절 F1
 - 오류 형식: README 6절 {"error": {"code", "message"}}
+- 가중치 파일이 없으면 더미 모드: 기존 더미와 같은 고정 결과를 돌려준다 (팀원이 가중치 없이도 Django 흐름을 테스트할 수 있게)
 
 실행: uvicorn main:app --port 8001   /   테스트: http://localhost:8001/docs
 """
@@ -44,7 +45,15 @@ try:
     print(f"모델 로드 완료: {MODEL_PATH} / 장치: {'GPU' if DEVICE != 'cpu' else 'CPU'}")
 except Exception as e:
     load_error = f"모델을 불러오지 못했습니다: {MODEL_PATH} ({e})"
-    print(load_error)
+    print(load_error, "→ 더미 모드로 실행합니다")
+
+
+# 가중치가 없을 때 돌려줄 고정 결과 (이전 더미 main.py와 같은 내용, 클래스 이름만 dataset.yaml 기준)
+DUMMY_DETECTIONS = [
+    {"class_id": 0, "label": "나뭇잎·종이류", "confidence": 0.92, "box": [120, 340, 180, 410]},
+    {"class_id": 1, "label": "플라스틱·돌·금속류", "confidence": 0.81, "box": [560, 220, 640, 300]},
+    {"class_id": 5, "label": "병해·갈변", "confidence": 0.34, "box": [900, 500, 960, 540]},
+]
 
 
 def error(status_code, code, message):
@@ -55,27 +64,28 @@ def error(status_code, code, message):
 def health():
     """AI 서버와 모델이 준비됐는지 확인"""
     if model is None:
-        return error(503, "MODEL_NOT_LOADED", load_error)
-    return {"status": "ok", "model_key": MODEL_KEY, "device": "GPU" if DEVICE != "cpu" else "CPU"}
+        return {"status": "ok", "model_key": MODEL_KEY, "mode": "dummy"}  # 가중치 없음 → 더미 결과
+    return {"status": "ok", "model_key": MODEL_KEY, "mode": "yolo", "device": "GPU" if DEVICE != "cpu" else "CPU"}
 
 
 @app.post("/predict")
 def predict(file: UploadFile = File(...)):
     """이미지 1장을 YOLO로 추론해 검출 결과를 돌려준다"""
-    if model is None:
-        return error(503, "MODEL_NOT_LOADED", load_error)
-
     data = file.file.read()
     if not data:
         return error(400, "FILE_REQUIRED", "빈 파일입니다")
     image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         return error(400, "NOT_IMAGE", "이미지로 읽을 수 없는 파일입니다")
+    height, width = image.shape[:2]
+
+    if model is None:  # 더미 모드
+        return {"status": "ok", "model_key": MODEL_KEY, "image_size": {"width": width, "height": height},
+                "detections": DUMMY_DETECTIONS, "inference_ms": 14.0}
 
     with lock:
         result = model.predict(image, imgsz=IMGSZ, conf=CONF_MIN, device=DEVICE, verbose=False)[0]
 
-    height, width = image.shape[:2]
     detections = []
     for xyxy, cls, conf in zip(result.boxes.xyxy.tolist(), result.boxes.cls.tolist(), result.boxes.conf.tolist()):
         class_id = int(cls)
