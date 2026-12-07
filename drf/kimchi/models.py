@@ -1,6 +1,6 @@
 """
 김치 이물 검사 서비스 — kimchi/models.py
-기준: Step 6 · 6-1 테이블 명세서 (테이블 7개, InferenceFeedback 제외)
+기준: Step 6 · 6-1 테이블 명세서 (테이블 8개, InferenceFeedback 제외)
       Step 6 · 6-2 제약조건·인덱스 (각 클래스의 class Meta)
 
 공통 규칙
@@ -208,4 +208,28 @@ class DetectionResult(models.Model):
         indexes = [
             # 6-2 INDEX: 불량 유형별 집계 (daily_defect_summary)
             models.Index(fields=["class_id", "is_valid"], name="ix_det_class_valid"),
+        ]
+
+
+# =============================================================================
+# 8. kimchi_martsnapshot — Mart 집계 실행 기록 1회
+#    python manage.py build_mart 를 실행할 때마다 1줄 저장한다.
+# =============================================================================
+class MartSnapshot(models.Model):
+    generated_at = models.DateTimeField(default=timezone.now)         # 집계 실행 시각
+    source_count = models.IntegerField()                              # 집계에 쓴 원본 InferenceEvent 건수
+    output_dir = models.CharField(max_length=255)                     # Mart 파일 폴더 (drf/ 기준 경로)
+    summary = models.JSONField()                                      # 기간, Mart별 행 수·합계, 검증 결과
+
+    class Meta:
+        constraints = [
+            # 6-2 CHECK: source_count는 0 이상
+            models.CheckConstraint(
+                condition=Q(source_count__gte=0),
+                name="ck_mart_source_count_0",
+            ),
+        ]
+        indexes = [
+            # 6-2 INDEX: 가장 최근 집계 찾기
+            models.Index(fields=["generated_at"], name="ix_mart_generated"),
         ]

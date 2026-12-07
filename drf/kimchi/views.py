@@ -19,18 +19,14 @@ import mimetypes
 import os
 import uuid
 from collections import Counter
-from datetime import date, datetime, time, timedelta
+from datetime import date, timedelta
 from time import perf_counter
-from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
-from django.db.models import Avg, Count, FloatField
-from django.db.models.fields.json import KeyTextTransform
-from django.db.models.functions import Cast, TruncDate
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.template import TemplateDoesNotExist
@@ -53,6 +49,7 @@ from .models import (
     UploadedImage,
     User,
 )
+from .mart import defect_summary, inspection_summary
 from .serializers import (
     AIModelSerializer,
     DeviceSerializer,
@@ -63,7 +60,6 @@ from .serializers import (
     UploadedImageSerializer,
 )
 
-KST = ZoneInfo("Asia/Seoul")
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp"}
 
 
@@ -413,8 +409,7 @@ def dashboard(request):
 # =============================================================================
 # 9. dashboard_stats — 관리자 통계
 #    지금은 운영 DB에서 바로 집계한다. 응답 키는 05 문서 5-5 Mart 컬럼명과 같다.
-#    Mart(daily_inspection_summary, daily_defect_summary)가 생기면
-#    _inspection_summary, _defect_summary 안에서 Mart를 읽도록만 바꾼다.
+#    집계 함수는 kimchi/mart.py에 있다 (build_mart 명령과 같은 함수 → 화면 숫자 = Mart 숫자).
 # =============================================================================
 def _parse_period(params):
     """?start=&end= (YYYY-MM-DD). 없으면 오늘(KST)까지 최근 7일"""
@@ -429,72 +424,6 @@ def _parse_period(params):
     if (end - start).days > 365:
         raise ApiError(400, "INVALID_INPUT", "기간은 최대 366일입니다")
     return start, end
-
-
-def _kst_range(start, end):
-    """KST 날짜 start ~ end를 시각 범위 [start 00:00, end+1 00:00)로"""
-    return (
-        datetime.combine(start, time.min, tzinfo=KST),
-        datetime.combine(end + timedelta(days=1), time.min, tzinfo=KST),
-    )
-
-
-def _inspection_summary(start, end):
-    """daily_inspection_summary: 날짜(KST)별 OK·NG·UNKNOWN 수, 전체 수, 평균 추론 시간"""
-    lo, hi = _kst_range(start, end)
-    events = (
-        InferenceEvent.objects.filter(recorded_at__gte=lo, recorded_at__lt=hi)
-        .annotate(day=TruncDate("recorded_at", tzinfo=KST))
-    )
-
-    counts = {}
-    for row in events.values("day", "decision").annotate(n=Count("id")):
-        counts.setdefault(row["day"], {})[row["decision"]] = row["n"]
-
-    avgs = {
-        row["day"]: row["avg"]
-        for row in events.values("day").annotate(
-            avg=Avg(Cast(KeyTextTransform("inference", "job__durations_ms"), FloatField()))
-        )
-    }
-
-    rows = []
-    day = start
-    while day <= end:  # 데이터가 없는 날은 0으로 채운다
-        c = counts.get(day, {})
-        ok, ng, unknown = c.get("OK", 0), c.get("NG", 0), c.get("UNKNOWN", 0)
-        avg = avgs.get(day)
-        rows.append({
-            "date": day.isoformat(),
-            "ok_count": ok,
-            "ng_count": ng,
-            "unknown_count": unknown,
-            "total_count": ok + ng + unknown,
-            "avg_inference_ms": round(avg, 1) if avg is not None else None,
-        })
-        day += timedelta(days=1)
-    return rows
-
-
-def _defect_summary(start, end):
-    """daily_defect_summary: 날짜(KST) + 클래스별 is_valid=True 검출 수"""
-    lo, hi = _kst_range(start, end)
-    rows = (
-        DetectionResult.objects.filter(
-            is_valid=True,
-            inference_event__recorded_at__gte=lo,
-            inference_event__recorded_at__lt=hi,
-        )
-        .annotate(day=TruncDate("inference_event__recorded_at", tzinfo=KST))
-        .values("day", "class_id", "label")
-        .annotate(detect_count=Count("id"))
-        .order_by("day", "class_id")
-    )
-    return [
-        {"date": r["day"].isoformat(), "class_id": r["class_id"], "label": r["label"],
-         "detect_count": r["detect_count"]}
-        for r in rows
-    ]
 
 
 def _ai_server_status():
@@ -512,9 +441,9 @@ def dashboard_stats(request):
     today = timezone.localdate()
 
     return Response({
-        "today": _inspection_summary(today, today)[0],                 # A-4
-        "daily": _inspection_summary(start, end),                      # A-5
-        "defects": _defect_summary(start, end),                        # A-6
+        "today": inspection_summary(today, today)[0],                 # A-4
+        "daily": inspection_summary(start, end),                      # A-5
+        "defects": defect_summary(start, end),                        # A-6
         "ops": {                                                       # A-7
             "models": AIModelSerializer(AIModel.objects.order_by("id"), many=True).data,
             "devices": DeviceSerializer(Device.objects.order_by("id"), many=True).data,
