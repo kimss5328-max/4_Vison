@@ -165,3 +165,4 @@ REST_FRAMEWORK = {
 
 # inspect 판정 기준: confidence ≥ 이 값이면 is_valid = True (08 API 5절 4번)
 INSPECT_THRESHOLD = float(os.getenv("INSPECT_THRESHOLD", "0.5"))
+DEVICE_CODE = os.getenv("DEVICE_CODE", "PC-01")

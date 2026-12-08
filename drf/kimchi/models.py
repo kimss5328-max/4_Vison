@@ -46,6 +46,7 @@ class User(AbstractBaseUser):
     username = models.CharField(max_length=150, unique=True)      # 아이디 (UK)
     is_director = models.BooleanField(default=False)              # True = 관리자
     date_joined = models.DateTimeField(default=timezone.now)      # 가입일
+    password = models.CharField(max_length=255)                   #비밀 번호
 
     last_login = None                     # 명세서에 없는 컬럼이라 제거
 
@@ -76,6 +77,7 @@ class UploadedImage(models.Model):
     original_name = models.CharField(max_length=255)                  # 원본 파일명
     file_path = models.FileField(upload_to="uploads/", max_length=255)  # media 기준 경로
     uploaded_at = models.DateTimeField(auto_now_add=True)             # 업로드 시간
+    device = models.ForeignKey("Device", on_delete=models.PROTECT)   # device_id (FK) 
 
 
 # =============================================================================
@@ -109,6 +111,7 @@ class Device(models.Model):
         max_length=6,
         choices=[("PC", "PC"), ("CAMERA", "CAMERA")],
     )
+    device_status = (models.BooleanField(default=False))
 
     class Meta:
         constraints = [
@@ -159,6 +162,7 @@ class InferenceEvent(models.Model):
     )
     threshold = models.FloatField()                                   # 판정 신뢰도 기준 (0~1)
     recorded_at = models.DateTimeField(default=timezone.now)          # 기록 시간
+    ai_model = models.ForeignKey(AIModel, on_delete=models.CASCADE, db_column="model_id")   #모델 ID FK
 
     class Meta:
         constraints = [
