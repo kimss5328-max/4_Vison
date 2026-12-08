@@ -155,7 +155,6 @@ class InspectionJob(models.Model):
 class InferenceEvent(models.Model):
     event_id = models.CharField(max_length=64, unique=True)           # 결과 키 (UK)
     job = models.OneToOneField(InspectionJob, on_delete=models.CASCADE)  # job_id (FK + UK) 요청 1건당 결과 1건
-    ai_model = models.ForeignKey(AIModel, on_delete=models.CASCADE)   # ai_model_id (FK) ※PROTECT 검토
     decision = models.CharField(
         max_length=7,
         choices=[("OK", "OK"), ("NG", "NG"), ("UNKNOWN", "UNKNOWN")],
