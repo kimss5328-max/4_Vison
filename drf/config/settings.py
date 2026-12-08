@@ -14,6 +14,7 @@ from pathlib import Path
 import os
 
 from dotenv import load_dotenv
+from datetime import timedelta
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -48,6 +49,7 @@ INSTALLED_APPS = [
     # 우리 앱
     "kimchi",
     "ai_gateway",
+    "accounts",
 ]
 
 MIDDLEWARE = [
@@ -155,13 +157,24 @@ AI_SERVICE_URL = os.getenv("AI_SERVICE_URL", "http://127.0.0.1:8001")
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
-# DRF: 세션 로그인 + 모든 오류를 {"error": {"code", "message"}}로 통일 (08 API 5절)
+# DRF: 인증은 JWT(장치·API) + 세션(화면) 둘 다 허용(A안)
+#      모든 오류를 {"error": {"code", "message"}}로 통일 (08 API 5절)
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "EXCEPTION_HANDLER": "kimchi.views.api_exception_handler",
 }
 
-# inspect 판정 기준: confidence ≥ 이 값이면 is_valid = True (08 API 5절 4번)
-INSPECT_THRESHOLD = float(os.getenv("INSPECT_THRESHOLD", "0.5"))
+# 로그인 유지: 마지막 요청 후 10분 동안 요청이 없으면 로그아웃 (12/7 결정)
+# 세션(화면): 10분, 요청마다 10분 다시 시작
+SESSION_COOKIE_AGE = 600
+SESSION_SAVE_EVERY_REQUEST = True
+
+# JWT(장치·API): access 5분, refresh 10분, 재발급할 때마다 refresh도 새로 발급
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=5),
+    "REFRESH_TOKEN_LIFETIME": timedelta(minutes=10),
+    "ROTATE_REFRESH_TOKENS": True,
+}
