@@ -1,0 +1,64 @@
+{% extends "kimchi/base.html" %}
+{% load static %}
+
+{% block title %}사용자 페이지 | 김치 이물 검사{% endblock %}
+
+{% block content %}
+<!-- SCR-001 사용자 페이지 (/inspector/) -->
+<main class="inspector">
+
+  <!-- 왼쪽: U-10 관리자 버튼, U-9 업로드, U-5 이미지 목록 -->
+  <section class="col-left">
+    <!-- U-10 관리자 페이지 버튼: 관리자만 보임 -->
+    <button type="button" id="admin_btn" {% if not is_director %}hidden{% endif %}>관리자 페이지</button>
+
+    <!-- U-9 이미지 업로드 (경로 폴더 열기) -->
+    <label for="folder_open" class="btn">이미지 업로드</label>
+    <input type="file" id="folder_open" webkitdirectory multiple hidden>
+    <p id="upload_msg" role="status"></p>
+
+    <!-- U-5 이미지 목록 -->
+    <ul id="img_list"></ul>
+  </section>
+
+  <!-- 가운데: U-1 업로드된 이미지, U-4 추론 결과 이미지 -->
+  <section class="col-center">
+    <img id="main_img" alt="업로드된 이미지">
+    <canvas id="ai_img"></canvas>
+  </section>
+
+  <!-- 오른쪽: U-6, U-6-1, U-7, U-11, U-8, U-2 -->
+  <section class="col-right">
+    <!-- U-6 로그인·회원가입: 로그인 전에만 보임 -->
+    <div id="login_box" {% if username %}hidden{% endif %}>
+      <input type="text" id="user_id" placeholder="아이디" autocomplete="username">
+      <div class="pw-wrap">
+        <input type="password" id="user_pw" placeholder="비밀번호" autocomplete="current-password">
+        <button type="button" id="pw_toggle_btn" aria-label="비밀번호 보기">보기</button> <!-- 비밀번호 보기 버튼 -->
+      </div>
+      <button type="button" id="reg_account">회원가입</button>
+      <button type="button" id="login">로그인</button>
+      <p id="auth_msg" role="status"></p>
+    </div>
+
+    <!-- U-6-1 사용자 정보·로그아웃: 로그인 후에만 보임 -->
+    <div id="user_box" {% if not username %}hidden{% endif %}>
+      <span id="user_info">{% if username %}{{ username }} ({% if is_director %}관리자{% else %}작업자{% endif %}){% endif %}</span>
+      <button type="button" id="logout">로그아웃</button>
+    </div>
+
+    <!-- U-7 클래스 목록 -->
+    <ul id="class_list"></ul>
+    <!-- U-11 클래스 종합 -->
+    <p id="class_all"></p>
+    <!-- U-8 판정 결과 -->
+    <p id="result_text" role="status">검사 대기</p>
+    <!-- U-2 AI 추론 버튼 -->
+    <button type="button" id="ai_btn">AI 추론</button>
+  </section>
+</main>
+{% endblock %}
+
+{% block scripts %} <!-- 사용자 페이지 전용 JS 파일 연결 -->
+<script src="{% static 'kimchi/inspector.js' %}" defer></script>
+{% endblock %}

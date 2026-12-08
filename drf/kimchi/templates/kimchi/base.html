@@ -1,0 +1,20 @@
+<!-- 사용자 페이지와 관리자 페이지에 똑같이 들어가는 부분 -->
+<!-- 글자설정, style.css 연결, 보안 토큰 -->
+
+<!-- "static 폴더 주소를 쓸게"라는 준비 문장 -->
+{% load static %} 
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}김치 이물 검사{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'kimchi/style.css' %}"> <!--CSS 파일 연결 -->
+</head>
+<body>
+  <!-- csrf_token 태그를 사용하기 위해 선언, crsf_token은 보안 토큰으로, form을 제출할 때 서버에서 유효성을 검사하는데 사용됨 -->
+  {% csrf_token %}
+  {% block content %}{% endblock %} <!--페이지 본문이 들어갈 빈 칸 -->
+  {% block scripts %}{% endblock %} <!--페이지별 JS파일이 들어갈 빈 칸 -->
+</body>
+</html>

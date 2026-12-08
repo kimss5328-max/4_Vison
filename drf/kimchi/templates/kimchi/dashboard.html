@@ -1,0 +1,33 @@
+{% extends "kimchi/base.html" %}
+{% load static %}
+
+{% block title %}관리자 페이지 | 김치 이물 검사{% endblock %}
+
+{% block content %}
+<!-- SCR-002 관리자 페이지 (/dashboard/) -->
+<header class="dash-top">
+  <a href="#date_view" id="date_btn" class="btn">날짜별 제품 검사 현황</a>     <!-- A-1 -->
+  <a href="#defect_view" id="defect_btn" class="btn">불량 유형별 검출 현황</a>   <!-- A-2 -->
+  <button type="button" id="user_btn">사용자 페이지</button>                    <!-- A-3 -->
+  <span class="spacer"></span>
+  <span id="user_info">{{ username }} (관리자)</span>
+  <button type="button" id="logout">로그아웃</button>                           <!-- A-8 -->
+</header>
+<p id="stats_msg" role="status"></p>
+
+<!-- 날짜별 칸: A-5 날짜별 제품 검사 현황 그래프, A-4 오늘의 검사 현황 -->
+<section id="date_view" class="dash-view">
+  <canvas id="daily_chart"></canvas>      <!-- A-5 -->
+  <div id="today_summary"></div>          <!-- A-4 -->
+</section>
+
+<!-- 불량 유형별 칸: A-6 불량 유형별 검출 현황 그래프, A-7 AI 모델 및 장치 운영 현황 -->
+<section id="defect_view" class="dash-view">
+  <canvas id="defect_chart"></canvas>     <!-- A-6 -->
+  <div id="ops_status"></div>             <!-- A-7 -->
+</section>
+{% endblock %}
+
+{% block scripts %} <!-- 관리자 페이지 전용 JS 파일 연결 -->
+<script src="{% static 'kimchi/dashboard.js' %}" defer></script>
+{% endblock %}
