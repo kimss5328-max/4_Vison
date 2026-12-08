@@ -35,7 +35,7 @@ DEVICE = "0" if torch.cuda.is_available() else "cpu"  # GPU가 있으면 GPU
 app = FastAPI(title="kimchi ai_service")
 lock = threading.Lock()  # YOLO 모델은 동시에 두 요청이 쓰면 안 된다
 
-# 서버 시작 때 모델을 한 번만 불러온다. 파일이 없으면 서버는 켜지고 503을 돌려준다.
+# 서버 시작 때 모델을 한 번만 불러온다. 파일이 없으면 서버는 켜지고 더미 모드로 동작한다.
 model = None
 load_error = None
 try:
