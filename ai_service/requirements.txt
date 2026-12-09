@@ -14,3 +14,9 @@ starlette==1.7.0
 typing-extensions==4.16.0
 typing-inspection==0.4.5
 uvicorn==0.54.0
+# --- 실제 YOLO 추론용 (model/subject8_kimchi_detection/requirements.txt와 같은 버전) ---
+numpy==2.2.6
+opencv-python==5.0.0.93
+torch==2.14.1
+torchvision==0.29.1
+ultralytics==8.4.175
