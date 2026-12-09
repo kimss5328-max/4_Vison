@@ -211,8 +211,9 @@ def _read_image_for_ai(image):
     return SimpleUploadedFile(image.original_name, content, content_type=content_type)
 
 
-def _parse_detections(raw, threshold):
-    """AI 서버 detections를 검사하고 is_valid를 붙인다. 형식이 틀리면 ValueError"""
+def _parse_detections(raw, threshold, threshold_by_class):
+    """AI 서버 detections를 검사하고 is_valid를 붙인다. 형식이 틀리면 ValueError
+    기준: threshold_by_class에 있는 클래스는 그 값, 없으면 threshold (12/9 결정)"""
     if not isinstance(raw, list):
         raise ValueError("detections가 목록이 아님")
 
@@ -224,13 +225,14 @@ def _parse_detections(raw, threshold):
         box = d["box"]
         if not (isinstance(box, list) and len(box) == 4 and all(is_number(v) for v in box)):
             raise ValueError("box는 숫자 4개 [x1, y1, x2, y2]")
+        class_id = int(d["class_id"])            # AI 서버 번호 그대로 (0~6은 DB CHECK가 확인)
         confidence = float(d["confidence"])
         parsed.append({
-            "class_id": int(d["class_id"]),       # AI 서버 번호 그대로 (0~6은 DB CHECK가 확인)
+            "class_id": class_id,
             "label": str(d["label"])[:50],
             "confidence": confidence,
             "box": box,                          # 원본 픽셀 좌표 그대로
-            "is_valid": confidence >= threshold,
+            "is_valid": confidence >= threshold_by_class.get(class_id, threshold),
         })
     return parsed
 
@@ -267,7 +269,6 @@ def _mark_failed(job, durations):
     job.status = "FAILED"
     job.durations_ms = durations
     job.save(update_fields=["status", "durations_ms"])
-
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
@@ -309,12 +310,15 @@ def inspect(request):
     ai_http_ms = _elapsed_ms(ai_started)
 
     # 7·8. 판정하고 InferenceEvent 1줄 + DetectionResult N줄 저장, Job SUCCESS
+    #      판정은 클래스별 기준, InferenceEvent.threshold에는 기본값만 저장 (12/9 결정)
     threshold = settings.INSPECT_THRESHOLD
     try:
         ai_model = AIModel.objects.filter(model_key=result.get("model_key")).first()
         if ai_model is None:
             raise ValueError(f"등록되지 않은 model_key: {result.get('model_key')}")
-        detections = _parse_detections(result.get("detections"), threshold)
+        detections = _parse_detections(
+            result.get("detections"), threshold, settings.INSPECT_THRESHOLD_BY_CLASS
+        )
 
         with transaction.atomic():
             event = InferenceEvent.objects.create(
@@ -340,7 +344,6 @@ def inspect(request):
 
     # 9. 결과 응답
     return Response(_inspect_response(event, already_inspected=False), status=status.HTTP_201_CREATED)
-
 
 # =============================================================================
 # 5. signup — 회원가입 (reg_account)
@@ -400,11 +403,12 @@ def dashboard(request):
         return redirect("kimchi:inspector")
     if not request.user.is_director:
         return JsonResponse(
-            {"error": {"code": "FORBIDDEN", "message": "관리자만 사용할 수 있습니다"}}, status=403
+            {"error": {"code": "FORBIDDEN", "message": "관리자만 사용할 수 있습니다"}},
+            status=403,
+            json_dumps_params={"ensure_ascii": False},
         )
     return _render_page(request, "kimchi/dashboard.html",
                         {"username": request.user.username}, "관리자 페이지")
-
 
 # =============================================================================
 # 9. dashboard_stats — 관리자 통계

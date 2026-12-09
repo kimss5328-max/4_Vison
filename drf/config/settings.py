@@ -10,11 +10,12 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+from datetime import timedelta
 from pathlib import Path
 import os
+from django.core.exceptions import ImproperlyConfigured
 
 from dotenv import load_dotenv
-from datetime import timedelta
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -166,6 +167,39 @@ REST_FRAMEWORK = {
     ],
     "EXCEPTION_HANDLER": "kimchi.views.api_exception_handler",
 }
+
+
+# inspect 판정 기준: confidence ≥ 이 값이면 is_valid = True (08 API 5절 4번)
+INSPECT_THRESHOLD = float(os.getenv("INSPECT_THRESHOLD", "0.5"))
+
+
+def _parse_threshold_by_class(text):
+    """클래스별 예외 기준 "5:0.20,3:0.40" → {5: 0.20, 3: 0.40} (12/9 결정)
+    형식이 틀리면 서버 시작 시 바로 오류를 낸다 (검사 도중에 터지지 않게)"""
+    result = {}
+    for item in text.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        try:
+            class_id, value = item.split(":")
+            class_id, value = int(class_id), float(value)
+        except ValueError:
+            raise ImproperlyConfigured(
+                f"INSPECT_THRESHOLD_BY_CLASS 형식 오류: {item!r} (예: 5:0.20)"
+            )
+        if not (0 <= class_id <= 6 and 0 <= value <= 1):
+            raise ImproperlyConfigured(
+                f"INSPECT_THRESHOLD_BY_CLASS 범위 오류: {item!r} (class 0~6, 기준 0~1)"
+            )
+        result[class_id] = value
+    return result
+
+
+# 목록에 있는 클래스는 그 기준, 없는 클래스는 INSPECT_THRESHOLD (5 = 병해·갈변 0.20)
+INSPECT_THRESHOLD_BY_CLASS = _parse_threshold_by_class(
+    os.getenv("INSPECT_THRESHOLD_BY_CLASS", "5:0.20")
+)
 
 # 로그인 유지: 마지막 요청 후 10분 동안 요청이 없으면 로그아웃 (12/7 결정)
 # 세션(화면): 10분, 요청마다 10분 다시 시작
