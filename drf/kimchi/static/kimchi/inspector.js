@@ -1,50 +1,84 @@
-// SCR-001 사용자 페이지
-console.log("inspector.js 로드됨");
-//fetch("/accounts/login/", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value}, body: JSON.stringify({username: "worker01", password: "5678"})}).then(r => r.json()).then(console.log)
-//fetch("/accounts/logout/", {method: "POST", headers: {"X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value}}).then(r => r.json()).then(console.log)
+// SCR-001 사용자 페이지 (/inspector/)
 
-// 3-1. U-2 AI 추론 버튼 → U-8 판정 결과 문구 바꾸기 (API 없이) → 4-2에서 실제 서버 연결
-// const aiBtn = document.getElementById("ai_btn");
-// const resultText = document.getElementById("result_text");
-
-// aiBtn.addEventListener("click", () => {
-//   resultText.textContent = "버튼 연결 성공";
-// });
-
-// 3-2. U-6 비밀번호 보기 버튼 → 비밀번호 보이기 / 가리기 (서버 요청 없음)
+// ---------- 화면 요소 ----------
+const adminBtn = document.getElementById("admin_btn");       // U-10
+const loginBox = document.getElementById("login_box");       // U-6
+const userId = document.getElementById("user_id");
 const userPw = document.getElementById("user_pw");
 const pwToggleBtn = document.getElementById("pw_toggle_btn");
+const regBtn = document.getElementById("reg_account");
+const loginBtn = document.getElementById("login");
+const authMsg = document.getElementById("auth_msg");
+const userBox = document.getElementById("user_box");         // U-6-1
+const logoutBtn = document.getElementById("logout");
+const folderOpen = document.getElementById("folder_open");   // U-9
+const uploadMsg = document.getElementById("upload_msg");
+const imgList = document.getElementById("img_list");         // U-5
+const mainImg = document.getElementById("main_img");         // U-1
+const imgName = document.getElementById("img_name");
+const aiImg = document.getElementById("ai_img");             // U-4
+const aiBtn = document.getElementById("ai_btn");             // U-2
+const resultText = document.getElementById("result_text");   // U-8
+const classList = document.getElementById("class_list");     // U-7
+const classAll = document.getElementById("class_all");       // U-11
 
+let selectedImageId = null;   // 검사할 이미지 id
+let selectedLi = null;        // 목록에서 고른 줄
+let savedImages = [];         // 서버 목록 (중복 업로드 확인용)
+
+function getCsrfToken() {
+  return document.querySelector("[name=csrfmiddlewaretoken]").value;
+}
+
+
+// ---------- 공통: 판정 → 배지 ----------
+function badgeClass(decision) {
+  if (decision === "OK") return "ok";
+  if (decision === "NG") return "ng";
+  if (decision === "UNKNOWN") return "unknown";
+  return "pending";                                           // 아직 검사 전
+}
+
+function setBadge(badge, decision) {
+  badge.className = `badge ${badgeClass(decision)}`;
+  badge.textContent = decision ?? "검사 전";
+}
+
+function showDecision(decision) {                             // U-8: "검사 완료: NG" (NG만 색)
+  resultText.textContent = "검사 완료: ";
+  const span = document.createElement("span");
+  span.className = badgeClass(decision);
+  span.textContent = decision;
+  resultText.appendChild(span);
+}
+
+
+// ---------- U-10 관리자 페이지 이동 ----------
+function goDashboard() {
+  window.location.href = "/dashboard/";
+}
+adminBtn.addEventListener("click", goDashboard);
+
+
+// ---------- U-6 비밀번호 보기 / 숨기기 ----------
 function togglePassword() {
   if (userPw.type === "password") {
-    userPw.type = "text";                                  // 글자 보이기
+    userPw.type = "text";
     pwToggleBtn.textContent = "숨기기";
     pwToggleBtn.setAttribute("aria-label", "비밀번호 숨기기");
   } else {
-    userPw.type = "password";                              // 다시 가리기
+    userPw.type = "password";
     pwToggleBtn.textContent = "보기";
     pwToggleBtn.setAttribute("aria-label", "비밀번호 보기");
   }
 }
-
 pwToggleBtn.addEventListener("click", togglePassword);
 
 
-// 3-3. 서버가 필요한 버튼들 — 지금은 연결 확인 문구만 (실제 동작은 STEP 04)
-const regBtn = document.getElementById("reg_account");
-const loginBtn = document.getElementById("login");
-const logoutBtn = document.getElementById("logout");
-const folderOpen = document.getElementById("folder_open");
-const authMsg = document.getElementById("auth_msg");
-const uploadMsg = document.getElementById("upload_msg");
-
-
-// 12-4. U-6 회원가입·로그인 (API-05·06), U-6-1 로그아웃 (API-07)
-const userId = document.getElementById("user_id");
-
+// ---------- U-6 회원가입·로그인 (API-05·06), U-6-1 로그아웃 (API-07) ----------
 function readAuthInput() {
-  const username = userId.value.trim();                    // 화면 id user_id → API 이름 username
-  const password = userPw.value;                           // user_pw → password
+  const username = userId.value.trim();
+  const password = userPw.value;
   if (!username || !password) {
     authMsg.textContent = "아이디와 비밀번호를 입력해 주세요";
     return null;
@@ -65,10 +99,10 @@ async function signup() {
     });
     const data = await res.json();
     if (!res.ok) {
-      authMsg.textContent = data.error.message;            // 예: 이미 사용 중인 아이디입니다
+      authMsg.textContent = data.error.message;
       return;
     }
-    authMsg.textContent = "회원가입이 완료되었습니다. 로그인해 주세요";
+    authMsg.textContent = "가입 완료. 로그인해 주세요";
     userPw.value = "";
   } catch (e) {
     authMsg.textContent = "서버에 연결할 수 없습니다";
@@ -90,10 +124,10 @@ async function login() {
     });
     const data = await res.json();
     if (!res.ok) {
-      authMsg.textContent = data.error.message;            // 예: 아이디 또는 비밀번호가 틀렸습니다
+      authMsg.textContent = data.error.message;
       return;
     }
-    location.reload();                                     // 새 CSRF 토큰 + 로그인 화면으로 다시 그리기
+    location.reload();                                        // 새 CSRF 토큰 + 로그인 화면
   } catch (e) {
     authMsg.textContent = "서버에 연결할 수 없습니다";
   } finally {
@@ -104,40 +138,124 @@ async function login() {
 async function logout() {
   logoutBtn.disabled = true;
   try {
-    await fetch("/accounts/logout/", {
-      method: "POST",
-      headers: { "X-CSRFToken": getCsrfToken() },
-    });
-  } catch (e) {
-    // 서버에 못 가도 화면은 새로고침해서 지금 상태를 다시 받음
-  }
-  location.reload();                                       // 이미 로그아웃(401)이어도 새로고침하면 로그인 칸
+    await fetch("/accounts/logout/", { method: "POST", headers: { "X-CSRFToken": getCsrfToken() } });
+  } catch (e) {}
+  location.reload();
 }
 
 regBtn.addEventListener("click", signup);
 loginBtn.addEventListener("click", login);
 logoutBtn.addEventListener("click", logout);
+userPw.addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });   // 엔터로 로그인
 
-// 12-2. U-9 폴더 업로드 (API-02) → 끝나면 목록 다시 불러오고 첫 이미지 고르기
+
+// ---------- U-5 이미지 목록 (API-03) ----------
+async function loadImageList() {
+  try {
+    const res = await fetch("/inspector/images/");
+    const data = await res.json();
+    if (!res.ok) return;
+
+    savedImages = data.images;                                // 지금 목록 기억해 두기
+    imgList.textContent = "";
+    if (data.count === 0) {
+      const li = document.createElement("li");
+      li.textContent = "저장된 이미지가 없습니다";
+      imgList.appendChild(li);
+      return;
+    }
+    data.images.forEach((img) => {
+      const li = document.createElement("li");
+      const name = document.createElement("span");            // 파일명
+      name.className = "name";
+      name.textContent = img.original_name;
+      name.title = img.original_name;                         // 길면 마우스 올려서 전체 보기
+      const badge = document.createElement("span");           // 상태 배지
+      setBadge(badge, img.decision);
+      li.append(name, badge);
+      li.addEventListener("click", () => selectImage(img, li));
+      imgList.appendChild(li);
+    });
+  } catch (e) {
+    imgList.textContent = "목록을 불러오지 못했습니다";
+  }
+}
+
+function clearResult() {                                      // 다른 이미지를 고르면 결과 칸 비우기
+  classList.textContent = "";
+  classAll.textContent = "-";
+  aiImg.getContext("2d").clearRect(0, 0, aiImg.width, aiImg.height);
+}
+
+function selectImage(img, li) {
+  selectedLi = li;
+  selectedImageId = img.id;
+  mainImg.src = img.file_path;
+  mainImg.alt = img.original_name;
+  imgName.textContent = img.original_name;
+  clearResult();
+  imgList.querySelectorAll("li").forEach((x) => x.classList.remove("selected"));
+  li.classList.add("selected");
+
+  if (img.decision) {
+    loadSavedResult(img.id);                                  // 검사한 이미지 → 저장된 결과 불러오기
+  } else {
+    resultText.textContent = "검사 대기";
+  }
+}
+
+// 이미 검사한 이미지: API-04에 다시 보내면 AI를 다시 돌리지 않고 저장된 결과(200)를 돌려줌
+async function loadSavedResult(imageId) {
+  resultText.textContent = "검사 결과 불러오는 중…";
+  try {
+    const res = await fetch("/inspector/inspect/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrfToken() },
+      body: JSON.stringify({ image_id: imageId, request_id: crypto.randomUUID() }),
+    });
+    const data = await res.json();
+    if (imageId !== selectedImageId) return;                  // 그 사이 다른 이미지를 골랐으면 무시
+    if (!res.ok) {
+      resultText.textContent = data.error.message;
+      return;
+    }
+    showResult(data);                                         // U-8, U-7, U-11, U-4 박스
+  } catch (e) {
+    resultText.textContent = "검사 결과를 불러오지 못했습니다";
+  }
+}
+
+// ---------- U-9 폴더 업로드 (API-02) ----------
 async function uploadImages() {
   const files = folderOpen.files;
   if (files.length === 0) {
     uploadMsg.textContent = "고른 파일이 없습니다";
     return;
   }
-  const folderName = files[0].webkitRelativePath.split("/")[0] || "upload";   // "폴더이름/파일.jpg" → "폴더이름"
+  const folderName = files[0].webkitRelativePath.split("/")[0] || "upload";
+
+  // 같은 폴더 + 같은 파일명이 이미 목록에 있으면 빼기
+  const already = new Set(
+    savedImages.filter((img) => img.folder_name === folderName).map((img) => img.original_name)
+  );
+  const newFiles = [...files].filter((f) => !already.has(f.name));
+  const skipped = files.length - newFiles.length;
+
+  if (newFiles.length === 0) {
+    uploadMsg.textContent = `이미 올린 이미지입니다 (${skipped}장 모두 건너뜀)`;
+    folderOpen.value = "";
+    return;                                                   // 서버에 보내지 않음
+  }
 
   const fd = new FormData();
   fd.append("folder_name", folderName);
-  for (const f of files) {
-    fd.append("images", f);
-  }
+  for (const f of newFiles) fd.append("images", f);
 
-  uploadMsg.textContent = `이미지 ${files.length}장을 업로드하는 중…`;
+  uploadMsg.textContent = `이미지 ${newFiles.length}장을 업로드하는 중…`;
   try {
     const res = await fetch("/inspector/images/", {
       method: "POST",
-      headers: { "X-CSRFToken": getCsrfToken() },        // form-data는 Content-Type을 직접 넣지 않음
+      headers: { "X-CSRFToken": getCsrfToken() },
       body: fd,
     });
     const data = await res.json();
@@ -145,91 +263,28 @@ async function uploadImages() {
       uploadMsg.textContent = data.error.message;
       return;
     }
-    uploadMsg.textContent = `이미지 ${data.count}장을 저장했습니다`;
-    await loadImageList();                               // 목록 다시 불러오기
-    const lastLi = imgList.lastElementChild;            // 방금 올린 것 중 마지막 줄을 골라 둠
+    uploadMsg.textContent = skipped
+      ? `새 이미지 ${data.count}장 저장, ${skipped}장은 이미 있어서 건너뜀`
+      : `이미지 ${data.count}장을 저장했습니다`;
+    await loadImageList();
+    const lastLi = imgList.lastElementChild;
     if (lastLi) lastLi.click();
   } catch (e) {
     uploadMsg.textContent = "서버에 연결할 수 없습니다";
   } finally {
-    folderOpen.value = "";                               // 같은 폴더를 다시 골라도 change가 일어나게
+    folderOpen.value = "";
   }
 }
-
 folderOpen.addEventListener("change", uploadImages);
 
 
-// 12-3. 검사 결과 표시: U-8 판정, U-11 종합, U-7 클래스 목록, U-4 박스, 목록 글자 갱신
-const classList = document.getElementById("class_list");
-const aiImg = document.getElementById("ai_img");
-let selectedLi = null;
-
-function showResult(data) {
-  resultText.textContent = `검사 완료: ${data.decision}`;
-  classAll.textContent = data.class_all.message;
-  showClassList(data.class_list);
-  drawBoxes(data.detections);
-  if (selectedLi) {
-    selectedLi.textContent = selectedLi.textContent.replace(/— .*$/, `— ${data.decision}`);
-  }
-}
-
-function showClassList(items) {
-  classList.textContent = "";
-  items.forEach((c) => {
-    const li = document.createElement("li");
-    li.textContent = `${c.class_id} ${c.label}: ${c.count}개`;
-    classList.appendChild(li);
-  });
-}
-
-function drawBoxes(detections) {
-  const img = new Image();
-  img.onload = () => {
-    aiImg.width = img.naturalWidth;                 // canvas를 원본 크기로 → box 좌표를 그대로 씀
-    aiImg.height = img.naturalHeight;
-    const ctx = aiImg.getContext("2d");
-    ctx.drawImage(img, 0, 0);
-    ctx.lineWidth = Math.max(3, img.naturalWidth / 400);
-    ctx.font = `${Math.max(20, img.naturalWidth / 60)}px sans-serif`;
-    detections.forEach((d) => {
-      const [x1, y1, x2, y2] = d.box;
-      ctx.strokeStyle = d.is_valid ? "red" : "gray";
-      ctx.setLineDash(d.is_valid ? [] : [10, 6]);   // 기준 미만은 점선
-      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-      ctx.fillStyle = ctx.strokeStyle;
-      ctx.fillText(`${d.label} ${d.confidence.toFixed(2)}`, x1, Math.max(y1 - 6, 20));
-    });
-  };
-  img.src = mainImg.src;                             // 지금 고른 사진을 다시 불러와서 그 위에 그림
-}
-
-// 3-4. U-10 관리자 페이지 버튼 → /dashboard/로 이동 (관리자에게만 보임, 서버가 다시 권한 확인)
-const adminBtn = document.getElementById("admin_btn");
-
-function goDashboard() {
-  window.location.href = "/dashboard/";
-}
-
-adminBtn.addEventListener("click", goDashboard);
-
-
-// 4-2. U-2 AI 추론 버튼 → API-04 검사 (서버 연결)
-const aiBtn = document.getElementById("ai_btn");
-const resultText = document.getElementById("result_text");
-const classAll = document.getElementById("class_all");
-let selectedImageId = null;   // 검사할 이미지 id. 지금은 Console에서 넣음 (목록에서 고르기는 TODO 12)
-
-function getCsrfToken() {
-  return document.querySelector("[name=csrfmiddlewaretoken]").value;
-}
-
+// ---------- U-2 AI 추론 (API-04) → U-8, U-7, U-11, U-4 ----------
 async function runInspect() {
   if (!selectedImageId) {
     resultText.textContent = "검사할 이미지를 선택하세요";
     return;
   }
-  aiBtn.disabled = true;                          // 검사 중에는 다시 못 누르게
+  aiBtn.disabled = true;
   resultText.textContent = "이물검사 진행 중…";
   try {
     const res = await fetch("/inspector/inspect/", {
@@ -239,8 +294,7 @@ async function runInspect() {
     });
     const data = await res.json();
     if (!res.ok) {
-      // 502·503·504는 AI 서버 문제 → NG가 아니라 "검사 실패"
-      const prefix = res.status >= 502 ? "검사 실패: " : "";
+      const prefix = res.status >= 502 ? "검사 실패: " : "";   // AI 서버 문제는 NG가 아니라 검사 실패
       resultText.textContent = prefix + data.error.message;
       return;
     }
@@ -248,54 +302,61 @@ async function runInspect() {
   } catch (e) {
     resultText.textContent = "검사 실패: 서버에 연결할 수 없습니다";
   } finally {
-    aiBtn.disabled = false;                       // 성공이든 실패든 버튼 다시 켜기
+    aiBtn.disabled = false;
   }
 }
-
 aiBtn.addEventListener("click", runInspect);
 
+function showResult(data) {
+  showDecision(data.decision);                                // U-8
+  showClassList(data.class_list);                             // U-7
+  classAll.textContent = data.class_all.message;              // U-11
+  drawBoxes(data.detections);                                 // U-4
+  if (selectedLi) setBadge(selectedLi.querySelector(".badge"), data.decision);   // 목록 배지도 바꾸기
+}
 
-// 12-1. U-5 이미지 목록 (API-03) → 고르면 U-1 main_img에 표시하고 검사 대상으로
-const imgList = document.getElementById("img_list");
-const mainImg = document.getElementById("main_img");
-const userBox = document.getElementById("user_box");
-
-async function loadImageList() {
-  try {
-    const res = await fetch("/inspector/images/");          // GET이라 CSRF 필요 없음
-    const data = await res.json();
-    if (!res.ok) return;                                    // 401 등이면 목록을 그리지 않음
-
-    imgList.textContent = "";                               // 예전 목록 지우기
-    if (data.count === 0) {
-      const li = document.createElement("li");
-      li.textContent = "저장된 이미지가 없습니다";
-      imgList.appendChild(li);
-      return;
-    }
-    data.images.forEach((img) => {
-      const li = document.createElement("li");
-      li.textContent = `${img.original_name} — ${img.decision ?? "검사 전"}`;
-      li.addEventListener("click", () => selectImage(img, li));
-      imgList.appendChild(li);
-    });
-  } catch (e) {
-    imgList.textContent = "목록을 불러오지 못했습니다";
+function showClassList(items) {
+  classList.textContent = "";
+  if (items.length === 0) {
+    const li = document.createElement("li");
+    li.textContent = "검출된 클래스 없음";
+    classList.appendChild(li);
+    return;
   }
+  items.forEach((c) => {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = `${c.class_id} ${c.label}`;
+    const count = document.createElement("b");
+    count.textContent = `${c.count}개`;
+    li.append(name, count);
+    classList.appendChild(li);
+  });
 }
 
-function selectImage(img, li) {
-  selectedLi = li;                                          // ← 추가 (검사 뒤 이 줄 글자를 바꾸려고)
-  selectedImageId = img.id;                                 // AI 추론 버튼이 이 id를 씀
-  mainImg.src = img.file_path;                              // /media/... 주소
-  mainImg.alt = img.original_name;                          // ← 추가 (사진이 있을 때만 설명 글)  
-  resultText.textContent = img.decision ? `검사 완료: ${img.decision}` : "검사 대기";
-  imgList.querySelectorAll("li").forEach((x) => x.classList.remove("selected"));
-  li.classList.add("selected");                             // 고른 줄 표시 (CSS는 아래)
-  
+function drawBoxes(detections) {
+  const img = new Image();
+  img.onload = () => {
+    aiImg.width = img.naturalWidth;                           // 원본 크기 → box 좌표 그대로
+    aiImg.height = img.naturalHeight;
+    const ctx = aiImg.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    ctx.lineWidth = Math.max(3, img.naturalWidth / 400);
+    ctx.font = `${Math.max(20, img.naturalWidth / 60)}px sans-serif`;
+    detections.forEach((d) => {
+      const [x1, y1, x2, y2] = d.box;
+      ctx.strokeStyle = d.is_valid ? "#fb7185" : "#a1a1aa";
+      ctx.setLineDash(d.is_valid ? [] : [10, 6]);             // 기준 미만은 회색 점선
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.fillText(`${d.label} ${d.confidence.toFixed(2)}`, x1, Math.max(y1 - 6, 20));
+    });
+  };
+  img.src = mainImg.src;
 }
 
-// 로그인한 상태(user_box가 보일 때)만 페이지 열 때 목록 불러오기
+
+// ---------- 페이지 열 때: 로그인 상태면 목록 불러오기 ----------
 if (!userBox.hidden) {
   loadImageList();
 }
