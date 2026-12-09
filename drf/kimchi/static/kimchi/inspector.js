@@ -38,17 +38,85 @@ const folderOpen = document.getElementById("folder_open");
 const authMsg = document.getElementById("auth_msg");
 const uploadMsg = document.getElementById("upload_msg");
 
-regBtn.addEventListener("click", () => {
-  authMsg.textContent = "회원가입 버튼 연결됨 (STEP 04에서 서버 연결)";
-});
 
-loginBtn.addEventListener("click", () => {
-  authMsg.textContent = "로그인 버튼 연결됨 (STEP 04에서 서버 연결)";
-});
+// 12-4. U-6 회원가입·로그인 (API-05·06), U-6-1 로그아웃 (API-07)
+const userId = document.getElementById("user_id");
 
-logoutBtn.addEventListener("click", () => {
-  console.log("로그아웃 버튼 연결됨 (STEP 04에서 서버 연결)");
-});
+function readAuthInput() {
+  const username = userId.value.trim();                    // 화면 id user_id → API 이름 username
+  const password = userPw.value;                           // user_pw → password
+  if (!username || !password) {
+    authMsg.textContent = "아이디와 비밀번호를 입력해 주세요";
+    return null;
+  }
+  return { username, password };
+}
+
+async function signup() {
+  const body = readAuthInput();
+  if (!body) return;
+  regBtn.disabled = true;
+  authMsg.textContent = "가입하는 중…";
+  try {
+    const res = await fetch("/accounts/signup/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrfToken() },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      authMsg.textContent = data.error.message;            // 예: 이미 사용 중인 아이디입니다
+      return;
+    }
+    authMsg.textContent = "회원가입이 완료되었습니다. 로그인해 주세요";
+    userPw.value = "";
+  } catch (e) {
+    authMsg.textContent = "서버에 연결할 수 없습니다";
+  } finally {
+    regBtn.disabled = false;
+  }
+}
+
+async function login() {
+  const body = readAuthInput();
+  if (!body) return;
+  loginBtn.disabled = true;
+  authMsg.textContent = "로그인하는 중…";
+  try {
+    const res = await fetch("/accounts/login/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrfToken() },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      authMsg.textContent = data.error.message;            // 예: 아이디 또는 비밀번호가 틀렸습니다
+      return;
+    }
+    location.reload();                                     // 새 CSRF 토큰 + 로그인 화면으로 다시 그리기
+  } catch (e) {
+    authMsg.textContent = "서버에 연결할 수 없습니다";
+  } finally {
+    loginBtn.disabled = false;
+  }
+}
+
+async function logout() {
+  logoutBtn.disabled = true;
+  try {
+    await fetch("/accounts/logout/", {
+      method: "POST",
+      headers: { "X-CSRFToken": getCsrfToken() },
+    });
+  } catch (e) {
+    // 서버에 못 가도 화면은 새로고침해서 지금 상태를 다시 받음
+  }
+  location.reload();                                       // 이미 로그아웃(401)이어도 새로고침하면 로그인 칸
+}
+
+regBtn.addEventListener("click", signup);
+loginBtn.addEventListener("click", login);
+logoutBtn.addEventListener("click", logout);
 
 // 12-2. U-9 폴더 업로드 (API-02) → 끝나면 목록 다시 불러오고 첫 이미지 고르기
 async function uploadImages() {

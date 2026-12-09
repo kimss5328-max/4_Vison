@@ -13,6 +13,19 @@ userBtn.addEventListener("click", goInspector);
 // A-8 로그아웃 — 지금은 연결 확인 문구만 (실제 동작은 STEP 04)
 const logoutBtn = document.getElementById("logout");
 
-logoutBtn.addEventListener("click", () => {
-  console.log("로그아웃 버튼 연결됨 (STEP 04에서 서버 연결)");
-});
+function getCsrfToken() {
+  return document.querySelector("[name=csrfmiddlewaretoken]").value;
+}
+
+async function logout() {
+  logoutBtn.disabled = true;
+  try {
+    await fetch("/accounts/logout/", {
+      method: "POST",
+      headers: { "X-CSRFToken": getCsrfToken() },
+    });
+  } catch (e) {}
+  window.location.href = "/inspector/";                    // 관리자 페이지는 로그아웃하면 사용자 페이지로
+}
+
+logoutBtn.addEventListener("click", logout);
