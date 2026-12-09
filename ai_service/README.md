@@ -42,8 +42,8 @@ python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 
 | 항목 | 값 |
 | --- | --- |
-| 서비스 후보 | `kimchi_v4_1_best.pt` (`baseline_v4_1`, YOLO11n, imgsz 1920, 김도은 12/8 전달) — 최종 확정은 팀 결정 |
-| 확인값 | `sha256sum` 결과가 `c32da1cc8ecf`로 시작 (전달받은 `sha256.txt`와 비교) |
+| 서비스 모델 | `kimchi_yolo_v4_1s.pt` (`baseline_v4_1s`, YOLO11n, imgsz 1920, 타일 없음, 김도은 12/9 전달) |
+| 확인값 | 받은 폴더에서 `sha256sum -c sha256.txt` → `OK` (`1f26132663c0`로 시작) |
 | 학습 환경 | Python 3.10.12 / PyTorch 2.14.1+cu130 / Ultralytics 8.4.190. 이 서버의 8.4.175에서도 로드·추론 확인 |
 | 받는 법 | GitHub에 없다 (`.gitignore`의 `*.pt`, NDA). 모델 담당에게 USB나 공유 드라이브로 받는다 |
 
@@ -51,7 +51,7 @@ python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 
 ```bash
 # 방법 1 (권장): 받은 위치를 그대로 지정
-M=/mnt/c/Users/<사용자>/Downloads/handoff_v4_1/kimchi_v4_1_best.pt
+M=/mnt/c/Users/<사용자>/Downloads/<압축 푼 폴더>/handoff_v4_1s/kimchi_yolo_v4_1s.pt
 sha256sum $M
 KIMCHI_MODEL_PATH=$M uvicorn main:app --port 8001
 
@@ -72,7 +72,7 @@ uvicorn main:app --port 8001              # 127.0.0.1:8001 (외부에 열지 않
 
 | 확인 | 주소 | 기대 결과 |
 | --- | --- | --- |
-| 서버 상태 | http://localhost:8001/health | `{"status":"ok","model_key":"kimchi_yolo_v1","mode":"yolo","device":"GPU"}` |
+| 서버 상태 | http://localhost:8001/health | `{"status":"ok","model_key":"kimchi_yolo_v4_1s","mode":"yolo","device":"GPU"}` |
 | API 테스트 | http://localhost:8001/docs | `POST /predict` → Try it out → 이미지 선택 → Execute |
 
 ### 동작 모드
@@ -85,7 +85,7 @@ uvicorn main:app --port 8001              # 127.0.0.1:8001 (외부에 열지 않
 서버를 켤 때 터미널에 둘 중 하나가 나온다.
 
 ```text
-모델 로드 완료: .../kimchi_v4_1_best.pt / 장치: GPU      ← yolo 모드
+모델 로드 완료: .../kimchi_yolo_v4_1s.pt / 장치: GPU     ← yolo 모드
 모델을 불러오지 못했습니다: ... → 더미 모드로 실행합니다    ← dummy 모드
 ```
 
@@ -97,9 +97,10 @@ uvicorn main:app --port 8001              # 127.0.0.1:8001 (외부에 열지 않
 | `CONF_MIN` | 0.10 | 이 값 미만 검출만 버린다. **판정 기준(threshold)이 아니다.** 판정은 Django가 한다 |
 | IoU (NMS) | 0.7 | Ultralytics 기본값 |
 | 장치 | 자동 | GPU가 있으면 GPU(cuda:0), 없으면 CPU |
-| `MODEL_KEY` | `kimchi_yolo_v1` | DB `AIModel.model_key`와 같아야 한다 |
+| `MODEL_KEY` | `kimchi_yolo_v4_1s` | DB `AIModel.model_key`와 같아야 한다. 모델을 바꾸면 둘 다 같이 바꾼다 |
 
-- v4_1을 CPU로 돌렸을 때 원본 4848×2704 1장 추론(`inference_ms`)이 465~749 ms였다 (클라우드 CPU 측정). GPU(RTX 3060)에서는 13 ms대(첫 요청 46 ms)였다. **GPU로 실행한다.**
+- 원본 4848×2704 1장 기준 (12/9, v4_1s, warm-up 제외 10회 평균): 추론(`inference_ms`) GPU RTX 3060 약 13 ms / CPU 약 113 ms, `/predict` 전체 GPU 약 97 ms / CPU 약 205 ms. **GPU로 실행한다.**
+- 요청이 10초 이상 없으면 GPU가 절전(P8)으로 내려가 그 뒤 첫 요청만 약 220~265 ms 걸린다. 다음 요청부터 13 ms대. timeout(5초)에는 영향 없음.
 - 클래스 0~6 이름은 가중치 안의 names를 그대로 쓴다 (`model/subject8_kimchi_detection/configs/dataset.yaml`과 같음).
 
 ## 6. API 요약
@@ -131,5 +132,6 @@ push 전에 `git status`로 위 파일이 없는지 확인한다.
 
 ## 9. 아직 확인하지 않은 것 (미검증)
 
-- v4_1과 예전 `final_best.pt` 성능 비교 (모델 담당)
+- 이물 없는 사진으로 "검출 없음" 확인 (v4_1s용 사진 없음, 모델 담당)
+- 10초보다 짧게 쉴 때 GPU 절전 여부
 - Python 3.10 환경에서 설치

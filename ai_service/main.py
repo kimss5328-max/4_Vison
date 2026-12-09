@@ -27,7 +27,7 @@ MODEL_PATH = Path(os.getenv(
     "KIMCHI_MODEL_PATH",
     REPO_ROOT / "model" / "subject8_kimchi_detection" / "models" / "final" / "final_best.pt",
 ))
-MODEL_KEY = "kimchi_yolo_v1"  # DB AIModel.model_key와 같아야 한다
+MODEL_KEY = "kimchi_yolo_v4_1s"  # DB AIModel.model_key와 같아야 한다
 IMGSZ = 1920                  # 교과 8 학습·평가 해상도
 CONF_MIN = 0.10               # 이 값 미만 검출만 버린다. 판정 기준(0.5)은 Django가 적용
 DEVICE = "0" if torch.cuda.is_available() else "cpu"  # GPU가 있으면 GPU
