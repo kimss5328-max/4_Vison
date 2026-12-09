@@ -159,7 +159,9 @@ class ImageView(APIView):
         folder_name = (request.data.get("folder_name") or "").strip()
         if not folder_name or len(folder_name) > 255:
             raise ApiError(400, "INVALID_INPUT", "folder_name을 1~255자로 넣어 주세요")
-
+        device = Device.objects.filter(device_code=settings.DEVICE_CODE).first()
+        if device is None:
+            raise ApiError(400, "DEVICE_NOT_REGISTERED", f"등록되지 않은 장치입니다: {settings.DEVICE_CODE}")
         # 하나라도 이미지가 아니면 아무것도 저장하지 않는다
         for f in files:
             ext = os.path.splitext(f.name)[1].lower()
@@ -175,6 +177,7 @@ class ImageView(APIView):
                 stored_path = default_storage.save(f"{day_dir}/{name}", f)  # 이름이 겹치면 뒤에 문자가 붙음
                 saved.append(UploadedImage.objects.create(
                     user=request.user,
+                    device = device,
                     folder_name=folder_name,
                     original_name=name,
                     file_path=stored_path,
