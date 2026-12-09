@@ -3,13 +3,13 @@ console.log("inspector.js 로드됨");
 //fetch("/accounts/login/", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value}, body: JSON.stringify({username: "worker01", password: "5678"})}).then(r => r.json()).then(console.log)
 //fetch("/accounts/logout/", {method: "POST", headers: {"X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value}}).then(r => r.json()).then(console.log)
 
-// 3-1. U-2 AI 추론 버튼 → U-8 판정 결과 문구 바꾸기 (API 없이)
-const aiBtn = document.getElementById("ai_btn");
-const resultText = document.getElementById("result_text");
+// 3-1. U-2 AI 추론 버튼 → U-8 판정 결과 문구 바꾸기 (API 없이) → 4-2에서 실제 서버 연결
+// const aiBtn = document.getElementById("ai_btn");
+// const resultText = document.getElementById("result_text");
 
-aiBtn.addEventListener("click", () => {
-  resultText.textContent = "버튼 연결 성공";
-});
+// aiBtn.addEventListener("click", () => {
+//   resultText.textContent = "버튼 연결 성공";
+// });
 
 // 3-2. U-6 비밀번호 보기 버튼 → 비밀번호 보이기 / 가리기 (서버 요청 없음)
 const userPw = document.getElementById("user_pw");
@@ -63,3 +63,45 @@ function goDashboard() {
 }
 
 adminBtn.addEventListener("click", goDashboard);
+
+
+// 4-2. U-2 AI 추론 버튼 → API-04 검사 (서버 연결)
+const aiBtn = document.getElementById("ai_btn");
+const resultText = document.getElementById("result_text");
+const classAll = document.getElementById("class_all");
+let selectedImageId = null;   // 검사할 이미지 id. 지금은 Console에서 넣음 (목록에서 고르기는 TODO 12)
+
+function getCsrfToken() {
+  return document.querySelector("[name=csrfmiddlewaretoken]").value;
+}
+
+async function runInspect() {
+  if (!selectedImageId) {
+    resultText.textContent = "검사할 이미지를 선택하세요";
+    return;
+  }
+  aiBtn.disabled = true;                          // 검사 중에는 다시 못 누르게
+  resultText.textContent = "이물검사 진행 중…";
+  try {
+    const res = await fetch("/inspector/inspect/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrfToken() },
+      body: JSON.stringify({ image_id: selectedImageId, request_id: crypto.randomUUID() }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      // 502·503·504는 AI 서버 문제 → NG가 아니라 "검사 실패"
+      const prefix = res.status >= 502 ? "검사 실패: " : "";
+      resultText.textContent = prefix + data.error.message;
+      return;
+    }
+    resultText.textContent = `검사 완료: ${data.decision}`;
+    classAll.textContent = data.class_all.message;
+  } catch (e) {
+    resultText.textContent = "검사 실패: 서버에 연결할 수 없습니다";
+  } finally {
+    aiBtn.disabled = false;                       // 성공이든 실패든 버튼 다시 켜기
+  }
+}
+
+aiBtn.addEventListener("click", runInspect);
