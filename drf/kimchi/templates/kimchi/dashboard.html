@@ -17,10 +17,11 @@
       <button type="button" disabled>사용자</button>
     </nav>
     <div class="topbar-user">
-      <!-- 8번: 사용자 정보, 로그아웃 (나중에) -->
+      <span class="topbar-name" id="dash_username">{{ username }}</span>
+      <button type="button" id="logout_btn">로그아웃</button>
     </div>
   </header>
-
+  <p class="stats-msg" id="stats_msg" role="alert" hidden></p>
   <div class="layout">
     <!-- 5번: 그래프 -->
     <section id="section_daily">
@@ -231,16 +232,68 @@
       document.getElementById("sum_avg_ms").textContent =
         s.avg_inference_ms === null ? "-" : Math.round(s.avg_inference_ms) + " ms";
     }
-    fetch("{% url 'kimchi:dashboard_stats' %}")
-      .then(function (res) { return res.json(); })
-      .then(function (data) {
-        renderOps(data.ops);
-        drawDefectChart(data.defects);
-        renderSummary(sumDaily(data.daily));
-        drawDailyChart(data.daily);
-        console.log(data);
-        var body = document.getElementById("daily_body");
-      });
+    // 안내 문구를 보여 주거나(글자가 있을 때) 숨긴다(빈 글자일 때)
+    function showMessage(text) {
+      var box = document.getElementById("stats_msg");
+      box.textContent = text;
+      box.hidden = !text;
+    }
+
+    // 통계를 불러와 화면을 채운다
+    function loadStats() {
+      fetch("{% url 'kimchi:dashboard_stats' %}", { headers: { "Accept": "application/json" } })
+        .then(function (res) {
+          // 로그인이 풀렸다 (10분 동안 요청 없음) → 사용자 페이지로
+          if (res.status === 401) {
+            window.location.href = "{% url 'kimchi:inspector' %}";
+            return null;
+          }
+          return res.json().then(function (data) { return { status: res.status, data: data }; });
+        })
+        .then(function (result) {
+          if (result === null) return;
+          if (result.status !== 200) {
+            // 서버가 보낸 안내 문구가 있으면 그대로 보여 준다 (403 권한 없음, 400 기간 오류 등)
+            var error = result.data.error;
+            showMessage(error && error.message ? error.message : "통계를 불러오지 못했습니다. 잠시 뒤 새로 고쳐 주세요.");
+            return;
+          }
+          showMessage("");
+          renderSummary(sumDaily(result.data.daily));
+          drawDailyChart(result.data.daily);
+          drawDefectChart(result.data.defects);
+          renderOps(result.data.ops);
+        }, function () {
+          // 서버가 꺼져 있거나 응답이 JSON이 아닐 때 (그리는 중에 난 오류는 여기로 오지 않고 Console에 찍힌다)
+          showMessage("서버에 연결하지 못했습니다. 서버가 켜져 있는지 확인한 뒤 새로 고쳐 주세요.");
+        });
+    }
+
+    loadStats();
+    // 쿠키에서 값 꺼내기 (CSRF 토큰용)
+    function getCookie(name) {
+      var found = document.cookie.split("; ").filter(function (c) { return c.indexOf(name + "=") === 0; })[0];
+      return found ? decodeURIComponent(found.slice(name.length + 1)) : "";
+    }
+
+    // 로그아웃: 서버에 알리고 사용자 페이지로 이동한다
+    document.getElementById("logout_btn").addEventListener("click", function () {
+      var button = this;
+      button.disabled = true;
+      fetch("{% url 'kimchi:logout' %}", { method: "POST", headers: { "X-CSRFToken": getCookie("csrftoken") } })
+        .then(function (res) {
+          // 200: 로그아웃됨 / 401: 이미 로그인이 풀려 있었음 → 둘 다 사용자 페이지로
+          if (res.status === 200 || res.status === 401) {
+            window.location.href = "{% url 'kimchi:inspector' %}";
+            return;
+          }
+          button.disabled = false;
+          button.textContent = "로그아웃 실패, 다시 누르기";
+        }, function () {
+          button.disabled = false;
+          button.textContent = "로그아웃 실패, 다시 누르기";
+        });
+    });
   </script>
 </body>
 
