@@ -288,9 +288,11 @@ function selectImage(img, li) {
   selectedLi = li;                                          // ← 추가 (검사 뒤 이 줄 글자를 바꾸려고)
   selectedImageId = img.id;                                 // AI 추론 버튼이 이 id를 씀
   mainImg.src = img.file_path;                              // /media/... 주소
+  mainImg.alt = img.original_name;                          // ← 추가 (사진이 있을 때만 설명 글)  
   resultText.textContent = img.decision ? `검사 완료: ${img.decision}` : "검사 대기";
   imgList.querySelectorAll("li").forEach((x) => x.classList.remove("selected"));
   li.classList.add("selected");                             // 고른 줄 표시 (CSS는 아래)
+  
 }
 
 // 로그인한 상태(user_box가 보일 때)만 페이지 열 때 목록 불러오기

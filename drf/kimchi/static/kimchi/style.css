@@ -1,27 +1,32 @@
-/* #은 id, .은 class, 아무것도 없으면 tag를 의미. */
-/* 공통 스타일 — STEP 02: 배치만. 디자인은 STEP 05에서 정리 */
+/* 공통 — STEP 05 */
 * { box-sizing: border-box; }
 body { margin: 0; font-family: sans-serif; }
 [hidden] { display: none !important; }
-button, .btn { padding: 6px 12px; cursor: pointer; border: 1px solid #999; background: #eee; font-size: 14px; }
+button, .btn { padding: 6px 12px; cursor: pointer; border: 1px solid #999; background: #eee; font-size: 14px; color: #000; text-decoration: none; white-space: nowrap; }
+button:disabled { cursor: wait; opacity: 0.6; }
 
-/* SCR-001: 왼쪽 | 가운데 | 오른쪽 */
-.inspector { display: grid; grid-template-columns: 240px 1fr 260px; gap: 16px; padding: 16px; min-height: 100vh; }
+/* SCR-001 사용자 페이지: 왼쪽 | 가운데 | 오른쪽 */
+.inspector { display: grid; grid-template-columns: 240px 1fr 260px; gap: 16px; padding: 16px; min-height: 100vh; align-items: start; }
 .col-left, .col-right { display: flex; flex-direction: column; gap: 8px; }
 .col-center { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-#main_img, #ai_img { width: 100%; min-height: 480px; background: #ddd; object-fit: contain; }
+#main_img, #ai_img { display: block; width: 100%; height: auto; aspect-ratio: 4848 / 2704; object-fit: contain; background: #ddd; }
 #img_list, #class_list { list-style: none; margin: 0; padding: 8px; min-height: 120px; background: #f3f3f3; }
-#img_list { flex: 1; overflow-y: auto; }
+#img_list { max-height: 60vh; overflow-y: auto; }
+#img_list li { cursor: pointer; padding: 4px; }
+#img_list li.selected { background: #cde; }
 .pw-wrap { display: flex; gap: 4px; }
-.pw-wrap input { flex: 1; }
+.pw-wrap input { flex: 1; min-width: 0; }
 
-/* SCR-002: 한 페이지 스크롤. 위쪽 버튼 줄은 스크롤해도 화면 위에 붙어 있음 */
+/* 창이 좁으면 U-1·U-4를 위아래로 */
+@media (max-width: 1200px) {
+  .col-center { grid-template-columns: 1fr; }
+}
+
+/* SCR-002 관리자 페이지: 한 페이지 스크롤, 위쪽 버튼 줄 고정 */
 html { scroll-behavior: smooth; }
-.btn { color: #000; text-decoration: none; }
 .dash-top { position: sticky; top: 0; background: #fff; z-index: 1; display: flex; gap: 8px; align-items: center; padding: 16px; }
 .dash-top .spacer { flex: 1; }
-.dash-view { scroll-margin-top: 72px; display: grid; grid-template-columns: 1fr 300px; gap: 16px; padding: 0 16px 16px; }
-#daily_chart, #defect_chart { width: 100%; min-height: 480px; background: #ddd; }
-#today_summary, #ops_status { background: #f3f3f3; min-height: 480px; padding: 8px; }
-
-#img_list li { cursor: pointer; padding: 4px; } #img_list li.selected { background: #cde; }
+.dash-view { scroll-margin-top: 72px; display: grid; grid-template-columns: 1fr 300px; gap: 16px; padding: 0 16px 16px; align-items: start; }
+#daily_chart, #defect_chart { display: block; width: 100%; height: auto; background: #f3f3f3; }
+#today_summary, #ops_status { background: #f3f3f3; padding: 8px; }
+#today_summary p, #ops_status p { margin: 4px 0; }
