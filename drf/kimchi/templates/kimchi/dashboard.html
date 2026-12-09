@@ -1,0 +1,247 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="utf-8">
+  <title>관리자 페이지</title>
+  <link rel="stylesheet" href="{% static 'kimchi/dashboard.css' %}">
+</head>
+
+<body>
+  <!-- 위쪽 버튼 줄 (1, 2, 3번 / 오른쪽 8번은 나중에) -->
+  <header class="topbar">
+    <nav class="topbar-nav">
+      <a href="#section_daily">날짜별 제품 검사 현황</a>
+      <a href="#section_defect">불량 유형별 검출 현황</a>
+      <button type="button" disabled>사용자</button>
+    </nav>
+    <div class="topbar-user">
+      <!-- 8번: 사용자 정보, 로그아웃 (나중에) -->
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- 5번: 그래프 -->
+    <section id="section_daily">
+      <h2>날짜별 제품 검사 현황</h2>
+      <div class="chart-box">
+        <canvas id="daily_chart"></canvas>
+      </div>
+    </section>
+
+    <section id="section_defect">
+      <h2>불량 유형별 검출 현황</h2>
+      <div class="chart-box">
+        <canvas id="defect_chart"></canvas>
+      </div>
+      <p class="chart-empty" id="defect_empty" hidden></p>
+    </section>
+
+    <!-- 4번: 검사 현황 -->
+    <aside class="layout-side">
+      <section class="summary">
+        <h2 class="summary-title">검사 현황</h2>
+        <div class="summary-cards">
+          <div class="summary-card">
+            <div class="summary-label">전체 검사</div>
+            <div class="summary-value"><span id="sum_total">-</span>건</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-label">정상 제품</div>
+            <div class="summary-value is-ok"><span id="sum_ok">-</span>건</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-label">불량 제품</div>
+            <div class="summary-value is-ng"><span id="sum_ng">-</span>건</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-label">판정불가</div>
+            <div class="summary-value is-unknown"><span id="sum_unknown">-</span>건</div>
+          </div>
+        </div>
+        <div class="summary-rates">
+          <div>
+            <div class="summary-label">불량 판정률</div>
+            <div class="summary-value is-ng" id="sum_defect_rate">-</div>
+          </div>
+          <div>
+            <div class="summary-label">평균 추론시간</div>
+            <div class="summary-value" id="sum_avg_ms">-</div>
+          </div>
+        </div>
+      </section>
+    </aside>
+    <!-- 운영 현황 (불량 유형 그래프 옆) -->
+    <aside id="section_ops">
+      <h2>AI 모델 및 장치 운영 현황</h2>
+      <table class="ops-table">
+        <thead>
+          <tr>
+            <th>관리 항목</th>
+            <th>상태</th>
+          </tr>
+        </thead>
+        <tbody id="ops_body"></tbody>
+      </table>
+    </aside>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script>
+    var dailyChart = null;
+
+    function drawDailyChart(daily) {
+      // "2026-12-07" → "12/07"
+      var labels = daily.map(function (row) { return row.date.slice(5).replace("-", "/"); });
+
+      var datasets = [
+        { label: "정상", data: daily.map(function (row) { return row.ok_count; }), backgroundColor: "#009630" },
+        { label: "오류", data: daily.map(function (row) { return row.ng_count; }), backgroundColor: "#8B0000" },
+        { label: "판정불가", data: daily.map(function (row) { return row.unknown_count; }), backgroundColor: "#868e96" }
+      ];
+
+      // 이미 그린 차트가 있으면 데이터만 바꾼다 (기간을 바꿔 다시 불러올 때)
+      if (dailyChart) {
+        dailyChart.data.labels = labels;
+        dailyChart.data.datasets = datasets;
+        dailyChart.update();
+        return;
+      }
+
+      dailyChart = new Chart(document.getElementById("daily_chart"), {
+        type: "bar",
+        data: { labels: labels, datasets: datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: "bottom", labels: { color: "#cfcfcf", usePointStyle: true, pointStyle: "circle" } }
+          },
+          scales: {
+            x: { ticks: { color: "#cccccc" }, grid: { display: false } },
+            y: { beginAtZero: true, ticks: { color: "#cccccc", precision: 0 }, grid: { color: "#333333" } }
+          }
+        }
+      });
+    }
+
+    function renderOps(ops) {
+      var body = document.getElementById("ops_body");
+      body.innerHTML = "";
+
+      // 표에 한 줄 추가: 항목 이름, 상태 글자, 상태 색(is-good / is-bad / 없음)
+      function addRow(name, text, kind) {
+        var tr = document.createElement("tr");
+        var tdName = document.createElement("td");
+        tdName.textContent = name;
+        var tdState = document.createElement("td");
+        var badge = document.createElement("span");
+        badge.className = "ops-badge" + (kind ? " " + kind : "");
+        badge.textContent = text;
+        tdState.appendChild(badge);
+        tr.appendChild(tdName);
+        tr.appendChild(tdState);
+        body.appendChild(tr);
+      }
+
+      addRow("FastAPI 추론 서버", ops.ai_server === "ok" ? "정상" : "연결 안 됨", ops.ai_server === "ok" ? "is-good" : "is-bad");
+      addRow("데이터베이스", "정상", "is-good");      // 이 응답이 왔다는 것 자체가 DB 조회 성공
+
+      ops.models.forEach(function (m) {
+        addRow("모델 " + m.model_key + " " + m.version,
+          m.status === "ACTIVE" ? "사용 중" : "사용 안 함",
+          m.status === "ACTIVE" ? "is-good" : "");
+      });
+
+      ops.devices.forEach(function (d) {
+        if (d.device_status === undefined) addRow("장치 " + d.device_code, "-", "");
+        else addRow("장치 " + d.device_code, d.device_status ? "켜짐" : "꺼짐", d.device_status ? "is-good" : "");
+      });
+    }
+
+    var defectChart = null;
+    function drawDefectChart(defects) {
+      var byClass = {};
+      defects.forEach(function (row) {
+        if (!byClass[row.class_id]) byClass[row.class_id] = { label: row.label, count: 0 };
+        byClass[row.class_id].count += row.detect_count;
+      });
+      var list = Object.keys(byClass).map(function (key) { return byClass[key]; })
+        .sort(function (a, b) { return b.count - a.count });
+      document.getElementById("defect_empty").hidden = list.length > 0;
+      document.getElementById("defect_chart").parentNode.hidden = list.length === 0;
+
+      var labels = list.map(function (item) { return item.label; })
+      var counts = list.map(function (item) { return item.count; })
+
+      if (defectChart) {
+        defectChart.data.labels = labels;
+        defectChart.data.datasets[0].data = counts;
+        defectChart.update();
+        return;
+      }
+      defectChart = new Chart(document.getElementById("defect_chart"), {
+        type: "bar",
+        data: {
+          labels: labels,
+          datasets: [{ label: "검출 수", data: counts, backgroundColor: "#2f5fb3", borderRadius: 6 }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#cccccc" }, grid: { display: false } },
+            y: { beginAtZero: true, ticks: { color: "#cccccc", precision: 0 }, grid: { color: "#333333" } }
+          }
+        }
+      });
+    }
+    // daily(날짜별 줄)를 하나로 합친다
+    function sumDaily(daily) {
+      var sum = { ok_count: 0, ng_count: 0, unknown_count: 0, total_count: 0, avg_inference_ms: null };
+      var msTotal = 0;      // (그날 평균 × 그날 건수)를 더한 값
+      var msCount = 0;      // 평균이 있는 날의 건수 합
+
+      daily.forEach(function (row) {
+        sum.ok_count += row.ok_count;
+        sum.ng_count += row.ng_count;
+        sum.unknown_count += row.unknown_count;
+        sum.total_count += row.total_count;
+        if (row.avg_inference_ms !== null) {
+          msTotal += row.avg_inference_ms * row.total_count;
+          msCount += row.total_count;
+        }
+      });
+
+      if (msCount > 0) sum.avg_inference_ms = msTotal / msCount;
+      return sum;
+    }
+
+    // 요약 6칸을 채운다
+    function renderSummary(s) {
+      var judged = s.ok_count + s.ng_count;       // 불량 판정률의 분모: OK + NG
+
+      document.getElementById("sum_total").textContent = s.total_count.toLocaleString("ko-KR");
+      document.getElementById("sum_ok").textContent = s.ok_count.toLocaleString("ko-KR");
+      document.getElementById("sum_ng").textContent = s.ng_count.toLocaleString("ko-KR");
+      document.getElementById("sum_unknown").textContent = s.unknown_count.toLocaleString("ko-KR");
+      document.getElementById("sum_defect_rate").textContent =
+        judged === 0 ? "N/A" : (s.ng_count / judged * 100).toFixed(2) + "%";
+      document.getElementById("sum_avg_ms").textContent =
+        s.avg_inference_ms === null ? "-" : Math.round(s.avg_inference_ms) + " ms";
+    }
+    fetch("{% url 'kimchi:dashboard_stats' %}")
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        renderOps(data.ops);
+        drawDefectChart(data.defects);
+        renderSummary(sumDaily(data.daily));
+        drawDailyChart(data.daily);
+        console.log(data);
+        var body = document.getElementById("daily_body");
+      });
+  </script>
+</body>
+
+</html>

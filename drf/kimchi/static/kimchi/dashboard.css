@@ -1,0 +1,47 @@
+html { scroll-behavior: smooth; }
+body { margin: 0; padding: 0 16px 16px; background: #1e1e1e; color: #ffffff; font-family: "Malgun Gothic", "Noto Sans KR", sans-serif; }
+
+/* 위쪽 버튼 줄: 스크롤을 내려도 화면 위에 붙어 있다 */
+.topbar { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; background: #1e1e1e; border-bottom: 1px solid #3a3a3a; }
+.topbar-nav, .topbar-user { display: flex; flex-wrap: wrap; gap: 8px; }
+.topbar a, .topbar button { padding: 8px 14px; border: 1px solid #4a4a4a; border-radius: 8px; background: #2a2a2a; color: #ffffff; font: inherit; font-size: 13px; text-decoration: none; cursor: pointer; }
+.topbar button:disabled { color: #8a8a8a; cursor: not-allowed; }
+
+/* 본문: 왼쪽 그래프(5번), 오른쪽 검사 현황(4번). 같은 줄에 있는 둘은 높이가 같아진다 */
+/* 본문: 왼쪽 그래프 2개(위아래), 오른쪽 검사 현황. 두 줄의 높이를 같게 잡아 그래프 2개의 크기가 같다 */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: 1fr 1fr; gap: 32px 16px; align-items: stretch; margin-top: 16px; }
+.layout section { scroll-margin-top: 72px; }                 /* 버튼으로 이동했을 때 위쪽 줄에 가리지 않게 */
+.layout h2 { margin: 0 0 12px; font-size: 16px; }
+#section_daily  { grid-column: 1; grid-row: 1; }
+.layout-side    { grid-column: 2; grid-row: 1; }
+#section_defect { grid-column: 1; grid-row: 2; }
+#section_daily, #section_defect { display: flex; flex-direction: column; }
+
+/* 그래프 상자: 남는 높이를 모두 차지한다. canvas는 상자 크기를 따라간다 */
+.chart-box { position: relative; flex: 1; min-height: 320px; }
+.chart-box canvas { position: absolute; inset: 0; }
+.chart-empty { margin: 0; padding: 24px 0; color: #cccccc; font-size: 14px; }
+
+/* 오늘의 검사 현황 (오른쪽 칸이라 한 줄에 카드 1개) */
+.layout .summary-title { margin: 0 0 12px; font-size: 16px; }
+.summary-cards { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.summary-card { padding: 10px 14px; border: 1px solid #4a4a4a; border-radius: 8px; }
+.summary-label { font-size: 13px; color: #cccccc; }
+.summary-value { font-size: 24px; font-weight: 700; }
+.summary-rates { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 16px; }
+.summary-rates .summary-label { font-size: 14px; font-weight: 700; color: #ffffff; }
+
+/* 판정 색 */
+.is-ok { color: #22c55e; }
+.is-ng { color: #f05252; }
+.is-unknown { color: #f97316; }
+
+/* 운영 현황 (오른쪽 아랫칸) */
+#section_ops { grid-column: 2; grid-row: 2; }
+.ops-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ops-table th { padding: 8px 4px; text-align: left; font-weight: 400; color: #cccccc; border-bottom: 1px solid #4a4a4a; }
+.ops-table td { padding: 10px 4px; border-bottom: 1px solid #3a3a3a; }
+.ops-table th:last-child, .ops-table td:last-child { text-align: right; white-space: nowrap; }
+.ops-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; background: #3a3a3a; color: #cccccc; }
+.ops-badge.is-good { background: #14532d; color: #4ade80; }
+.ops-badge.is-bad { background: #5a1d1d; color: #f87171; }
