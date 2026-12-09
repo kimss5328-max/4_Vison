@@ -50,10 +50,91 @@ logoutBtn.addEventListener("click", () => {
   console.log("로그아웃 버튼 연결됨 (STEP 04에서 서버 연결)");
 });
 
-folderOpen.addEventListener("change", () => {
-  uploadMsg.textContent = `폴더에서 파일 ${folderOpen.files.length}개를 골랐습니다 (STEP 04에서 업로드)`;
-});
+// 12-2. U-9 폴더 업로드 (API-02) → 끝나면 목록 다시 불러오고 첫 이미지 고르기
+async function uploadImages() {
+  const files = folderOpen.files;
+  if (files.length === 0) {
+    uploadMsg.textContent = "고른 파일이 없습니다";
+    return;
+  }
+  const folderName = files[0].webkitRelativePath.split("/")[0] || "upload";   // "폴더이름/파일.jpg" → "폴더이름"
 
+  const fd = new FormData();
+  fd.append("folder_name", folderName);
+  for (const f of files) {
+    fd.append("images", f);
+  }
+
+  uploadMsg.textContent = `이미지 ${files.length}장을 업로드하는 중…`;
+  try {
+    const res = await fetch("/inspector/images/", {
+      method: "POST",
+      headers: { "X-CSRFToken": getCsrfToken() },        // form-data는 Content-Type을 직접 넣지 않음
+      body: fd,
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      uploadMsg.textContent = data.error.message;
+      return;
+    }
+    uploadMsg.textContent = `이미지 ${data.count}장을 저장했습니다`;
+    await loadImageList();                               // 목록 다시 불러오기
+    const lastLi = imgList.lastElementChild;            // 방금 올린 것 중 마지막 줄을 골라 둠
+    if (lastLi) lastLi.click();
+  } catch (e) {
+    uploadMsg.textContent = "서버에 연결할 수 없습니다";
+  } finally {
+    folderOpen.value = "";                               // 같은 폴더를 다시 골라도 change가 일어나게
+  }
+}
+
+folderOpen.addEventListener("change", uploadImages);
+
+
+// 12-3. 검사 결과 표시: U-8 판정, U-11 종합, U-7 클래스 목록, U-4 박스, 목록 글자 갱신
+const classList = document.getElementById("class_list");
+const aiImg = document.getElementById("ai_img");
+let selectedLi = null;
+
+function showResult(data) {
+  resultText.textContent = `검사 완료: ${data.decision}`;
+  classAll.textContent = data.class_all.message;
+  showClassList(data.class_list);
+  drawBoxes(data.detections);
+  if (selectedLi) {
+    selectedLi.textContent = selectedLi.textContent.replace(/— .*$/, `— ${data.decision}`);
+  }
+}
+
+function showClassList(items) {
+  classList.textContent = "";
+  items.forEach((c) => {
+    const li = document.createElement("li");
+    li.textContent = `${c.class_id} ${c.label}: ${c.count}개`;
+    classList.appendChild(li);
+  });
+}
+
+function drawBoxes(detections) {
+  const img = new Image();
+  img.onload = () => {
+    aiImg.width = img.naturalWidth;                 // canvas를 원본 크기로 → box 좌표를 그대로 씀
+    aiImg.height = img.naturalHeight;
+    const ctx = aiImg.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    ctx.lineWidth = Math.max(3, img.naturalWidth / 400);
+    ctx.font = `${Math.max(20, img.naturalWidth / 60)}px sans-serif`;
+    detections.forEach((d) => {
+      const [x1, y1, x2, y2] = d.box;
+      ctx.strokeStyle = d.is_valid ? "red" : "gray";
+      ctx.setLineDash(d.is_valid ? [] : [10, 6]);   // 기준 미만은 점선
+      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.fillText(`${d.label} ${d.confidence.toFixed(2)}`, x1, Math.max(y1 - 6, 20));
+    });
+  };
+  img.src = mainImg.src;                             // 지금 고른 사진을 다시 불러와서 그 위에 그림
+}
 
 // 3-4. U-10 관리자 페이지 버튼 → /dashboard/로 이동 (관리자에게만 보임, 서버가 다시 권한 확인)
 const adminBtn = document.getElementById("admin_btn");
@@ -95,8 +176,7 @@ async function runInspect() {
       resultText.textContent = prefix + data.error.message;
       return;
     }
-    resultText.textContent = `검사 완료: ${data.decision}`;
-    classAll.textContent = data.class_all.message;
+    showResult(data);
   } catch (e) {
     resultText.textContent = "검사 실패: 서버에 연결할 수 없습니다";
   } finally {
@@ -105,3 +185,47 @@ async function runInspect() {
 }
 
 aiBtn.addEventListener("click", runInspect);
+
+
+// 12-1. U-5 이미지 목록 (API-03) → 고르면 U-1 main_img에 표시하고 검사 대상으로
+const imgList = document.getElementById("img_list");
+const mainImg = document.getElementById("main_img");
+const userBox = document.getElementById("user_box");
+
+async function loadImageList() {
+  try {
+    const res = await fetch("/inspector/images/");          // GET이라 CSRF 필요 없음
+    const data = await res.json();
+    if (!res.ok) return;                                    // 401 등이면 목록을 그리지 않음
+
+    imgList.textContent = "";                               // 예전 목록 지우기
+    if (data.count === 0) {
+      const li = document.createElement("li");
+      li.textContent = "저장된 이미지가 없습니다";
+      imgList.appendChild(li);
+      return;
+    }
+    data.images.forEach((img) => {
+      const li = document.createElement("li");
+      li.textContent = `${img.original_name} — ${img.decision ?? "검사 전"}`;
+      li.addEventListener("click", () => selectImage(img, li));
+      imgList.appendChild(li);
+    });
+  } catch (e) {
+    imgList.textContent = "목록을 불러오지 못했습니다";
+  }
+}
+
+function selectImage(img, li) {
+  selectedLi = li;                                          // ← 추가 (검사 뒤 이 줄 글자를 바꾸려고)
+  selectedImageId = img.id;                                 // AI 추론 버튼이 이 id를 씀
+  mainImg.src = img.file_path;                              // /media/... 주소
+  resultText.textContent = img.decision ? `검사 완료: ${img.decision}` : "검사 대기";
+  imgList.querySelectorAll("li").forEach((x) => x.classList.remove("selected"));
+  li.classList.add("selected");                             // 고른 줄 표시 (CSS는 아래)
+}
+
+// 로그인한 상태(user_box가 보일 때)만 페이지 열 때 목록 불러오기
+if (!userBox.hidden) {
+  loadImageList();
+}
