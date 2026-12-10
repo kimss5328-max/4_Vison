@@ -39,6 +39,7 @@ with transaction.atomic():
     UploadedImage.objects.filter(user=user, folder_name=FOLDER).delete()
 
     for job_no, status, event_no, decision, (hour, minute), detections in SAMPLES:
+        recorded = datetime(2026, 12, 7, hour, minute, tzinfo=KST)        # DB에는 UTC로 저장된다
         image = UploadedImage.objects.create(
             user=user,
             device=device,
@@ -54,6 +55,10 @@ with transaction.atomic():
             durations_ms={"ai_http": 420, "inference": 14, "total": 510} if status == "SUCCESS"
             else {"ai_http": 3000, "total": 3010},
         )
+        # 업로드·요청 시각도 검사 시각에 맞춘다 (자동으로 들어가는 "지금"을 덮어쓴다).
+        # Lake는 날짜별로 나누므로, 요청과 결과가 같은 날짜여야 실제 서비스와 같은 모양이 된다
+        UploadedImage.objects.filter(pk=image.pk).update(uploaded_at=recorded)
+        InspectionJob.objects.filter(pk=job.pk).update(created_at=recorded)
         if event_no is None:
             continue
         event = InferenceEvent.objects.create(
@@ -62,7 +67,7 @@ with transaction.atomic():
             ai_model=ai_model,
             decision=decision,
             threshold=THRESHOLD,
-            recorded_at=datetime(2026, 12, 7, hour, minute, tzinfo=KST),   # DB에는 UTC로 저장된다
+            recorded_at=recorded,
         )
         DetectionResult.objects.bulk_create(
             DetectionResult(

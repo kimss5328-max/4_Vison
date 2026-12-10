@@ -64,6 +64,9 @@ with transaction.atomic():
                 request_id=f"sample-demo-{n:04d}", user=user, image=image, status="SUCCESS",
                 durations_ms={"ai_http": 400, "inference": random.randint(11, 22), "total": 480},
             )
+            # 업로드·요청 시각도 검사 시각에 맞춘다 (Lake는 날짜별로 나누므로 같은 날짜여야 한다)
+            UploadedImage.objects.filter(pk=image.pk).update(uploaded_at=recorded)
+            InspectionJob.objects.filter(pk=job.pk).update(created_at=recorded)
             event = InferenceEvent.objects.create(
                 event_id=f"sample-demo-e{n:04d}", job=job, ai_model=ai_model,
                 decision=decision, threshold=THRESHOLD, recorded_at=recorded,
