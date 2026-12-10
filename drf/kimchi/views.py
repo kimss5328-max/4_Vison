@@ -26,6 +26,7 @@ from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
@@ -61,6 +62,7 @@ from .serializers import (
 )
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp"}
+IMAGE_PAGE_SIZE = 20   # 이미지 목록 한 페이지 장수 (12/10 결정)
 
 
 # =============================================================================
@@ -142,13 +144,32 @@ class ImageView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        """3 image_list: 로그인한 사용자가 올린 이미지 목록 (?folder_name= 선택)"""
+        """3 image_list: 로그인한 사용자가 올린 이미지 목록 (?folder_name= 선택, ?page= 선택 — 20장씩)"""
         images = UploadedImage.objects.filter(user=request.user).order_by("id")
         folder_name = request.query_params.get("folder_name")
         if folder_name:
             images = images.filter(folder_name=folder_name)
-        data = UploadedImageSerializer(images, many=True).data
-        return Response({"count": len(data), "images": data})
+
+        # page가 없으면 지금처럼 전체를 돌려준다 (09 규약 5-4: 기존 JSON 키는 바꾸지 않는다)
+        page_number = request.query_params.get("page")
+        if page_number is None:
+            data = UploadedImageSerializer(images, many=True).data
+            return Response({"count": len(data), "images": data})
+
+        # page가 있으면 20장씩 잘라서 돌려준다. 키는 page, total_pages만 추가
+        paginator = Paginator(images, IMAGE_PAGE_SIZE)
+        try:
+            page = paginator.page(page_number)
+        except (PageNotAnInteger, EmptyPage):   # 숫자가 아니거나 없는 페이지
+            raise ApiError(404, "PAGE_NOT_FOUND", "없는 페이지입니다")
+
+        data = UploadedImageSerializer(page.object_list, many=True).data
+        return Response({
+            "count": paginator.count,             # 전체 장수 (page 없을 때와 같은 뜻)
+            "page": page.number,                  # 지금 페이지
+            "total_pages": paginator.num_pages,   # 전체 페이지 수
+            "images": data,
+        })
 
     def post(self, request):
         """2 upload_images: 폴더 이미지를 media/inspector/YYYY/MM/DD/에 저장하고 1장마다 1줄 저장"""
