@@ -34,7 +34,8 @@ MANIFEST_NAME = "_manifest.json"
 
 
 # 파일에 적는 키와 순서 (05 문서 컬럼명과 같게, PK만 <테이블>_id로 적는다)
-UPLOAD_COLUMNS = ["image_id", "user_id", "device_id", "folder_name", "original_name", "file_path", "uploaded_at"]
+# UPLOAD_COLUMNS = ["image_id", "user_id", "device_id", "folder_name", "original_name", "file_path", "uploaded_at"]  [12/10 Device 삭제]
+UPLOAD_COLUMNS = ["image_id", "user_id", "folder_name", "original_name", "file_path", "uploaded_at"]
 JOB_COLUMNS = ["job_id", "request_id", "user_id", "image_id", "status", "durations_ms", "created_at"]
 EVENT_COLUMNS = ["event_id", "job_id", "model_id", "decision", "threshold", "recorded_at"]
 DETECTION_COLUMNS = ["detection_id", "event_id", "class_id", "label", "confidence", "box", "is_valid"]
@@ -53,7 +54,8 @@ def upload_rows(lo, hi):
     rows = (
         UploadedImage.objects.filter(uploaded_at__gte=lo, uploaded_at__lt=hi)
         .order_by("id")
-        .values("user_id", "device_id", "folder_name", "original_name", "file_path", "uploaded_at",
+        # .values("user_id", "device_id", "folder_name", ...)  [12/10 Device 삭제]
+        .values("user_id", "folder_name", "original_name", "file_path", "uploaded_at",
                 image_id=F("pk"))
     )
     return _ordered(rows, UPLOAD_COLUMNS)

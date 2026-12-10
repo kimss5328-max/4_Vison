@@ -1,7 +1,8 @@
 # 관리자 페이지 확인용 가짜 데이터 (최근 7일에 날짜별로 여러 건)
 #
 #   넣기:   python manage.py shell < sample_demo.py
-#   지우기: python manage.py shell -c "from kimchi.models import UploadedImage; print(UploadedImage.objects.filter(folder_name='sample_demo').delete())"
+#   지우기: python manage.py shell -c "from kimchi.models import InspectionJob, UploadedImage; images = UploadedImage.objects.filter(folder_name='sample_demo'); print(InspectionJob.objects.filter(image__in=images).delete()); print(images.delete())"
+#           (검사 요청을 먼저 지우고 이미지를 지운다. 검사 기록이 있는 이미지는 바로 못 지운다)
 #
 # - 다시 실행해도 된다 (이전 가짜 데이터를 지우고 새로 넣는다. 매번 같은 숫자가 나온다).
 # - 7-1 샘플(folder_name = sample_7_1)은 건드리지 않는다.
@@ -16,7 +17,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from kimchi.models import (
-    AIModel, DetectionResult, Device, InferenceEvent, InspectionJob, UploadedImage, User,
+    # AIModel, DetectionResult, Device, InferenceEvent, InspectionJob, UploadedImage, User,  [12/10 Device 삭제]
+    AIModel, DetectionResult, InferenceEvent, InspectionJob, UploadedImage, User,
 )
 
 KST = ZoneInfo("Asia/Seoul")
@@ -35,13 +37,18 @@ CLASS_WEIGHTS = [30, 22, 18, 8, 14, 8]         # CLASS_IDS 순서대로, 유형�
 
 random.seed(20261209)         # 실행할 때마다 같은 숫자가 나오게
 
-device = Device.objects.get(device_code="PC-01")
+# device = Device.objects.get(device_code="PC-01")  [12/10 Device 삭제]
 ai_model = AIModel.objects.get(model_key="kimchi_yolo_v1")
 user = User.objects.filter(username="sample_worker").first() or User.objects.create_user("sample_worker")
 today = timezone.localdate()
 
 with transaction.atomic():
-    UploadedImage.objects.filter(user=user, folder_name=FOLDER).delete()    # Job → Event → Detection까지 같이 지워진다
+    # 이전 가짜 데이터 지우기 [12/10 cascade → PROTECT 변경]
+    # 검사 기록이 있는 이미지는 바로 못 지우므로(PROTECT) 검사 요청을 먼저 지운다.
+    # 검사 요청을 지우면 Event → Detection은 같이 지워진다(CASCADE)
+    old_images = UploadedImage.objects.filter(user=user, folder_name=FOLDER)
+    InspectionJob.objects.filter(image__in=old_images).delete()
+    old_images.delete()
 
     n = 0
     for back in range(DAYS - 1, -1, -1):
@@ -57,7 +64,7 @@ with transaction.atomic():
             forced_class = CLASS_IDS[i] if i < len(CLASS_IDS) else None
             decision = "NG" if forced_class is not None else random.choices(["OK", "NG", "UNKNOWN"], weights=[80, 14, 6])[0]
             image = UploadedImage.objects.create(
-                user=user, device=device, folder_name=FOLDER,
+                user=user, folder_name=FOLDER,  # device=device,  [12/10 Device 삭제]
                 original_name=f"demo_{n:04d}.jpg", file_path=f"inspector/demo/demo_{n:04d}.jpg",
             )
             job = InspectionJob.objects.create(

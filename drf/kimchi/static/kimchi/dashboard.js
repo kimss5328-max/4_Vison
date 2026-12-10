@@ -177,8 +177,9 @@ function showOpsStatus(ops) {
     const active = m.status === "ACTIVE";
     addStatusRow(m.model_key, m.version, m.status, active ? "ok" : "pending");
   });
-  addGroup("장치");
-  ops.devices.forEach((d) => addStatusRow(d.device_code, "", d.device_type, "info"));
+  // [12/10 Device 삭제] 장치 묶음은 표시하지 않는다
+  // addGroup("장치");
+  // ops.devices.forEach((d) => addStatusRow(d.device_code, "", d.device_type, "info"));
 }
 
 

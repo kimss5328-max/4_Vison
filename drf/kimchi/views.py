@@ -43,7 +43,7 @@ from ai_gateway.services import ApiError, check_health, request_predict
 from .models import (
     AIModel,
     DetectionResult,
-    Device,
+    # Device,  [12/10 Device 삭제]
     InferenceEvent,
     InspectionJob,
     UploadedImage,
@@ -52,7 +52,7 @@ from .models import (
 from .mart import defect_summary, inspection_summary
 from .serializers import (
     AIModelSerializer,
-    DeviceSerializer,
+    # DeviceSerializer,  [12/10 Device 삭제]
     InferenceEventSerializer,
     InspectRequestSerializer,
     LoginSerializer,
@@ -159,9 +159,10 @@ class ImageView(APIView):
         folder_name = (request.data.get("folder_name") or "").strip()
         if not folder_name or len(folder_name) > 255:
             raise ApiError(400, "INVALID_INPUT", "folder_name을 1~255자로 넣어 주세요")
-        device = Device.objects.filter(device_code=settings.DEVICE_CODE).first()
-        if device is None:
-            raise ApiError(400, "DEVICE_NOT_REGISTERED", f"등록되지 않은 장치입니다: {settings.DEVICE_CODE}")
+        # [12/10 Device 삭제] 장치를 찾지 않는다
+        # device = Device.objects.filter(device_code=settings.DEVICE_CODE).first()
+        # if device is None:
+        #     raise ApiError(400, "DEVICE_NOT_REGISTERED", f"등록되지 않은 장치입니다: {settings.DEVICE_CODE}")
         # 하나라도 이미지가 아니면 아무것도 저장하지 않는다
         for f in files:
             ext = os.path.splitext(f.name)[1].lower()
@@ -177,7 +178,7 @@ class ImageView(APIView):
                 stored_path = default_storage.save(f"{day_dir}/{name}", f)  # 이름이 겹치면 뒤에 문자가 붙음
                 saved.append(UploadedImage.objects.create(
                     user=request.user,
-                    device = device,
+                    # device = device,  [12/10 Device 삭제]
                     folder_name=folder_name,
                     original_name=name,
                     file_path=stored_path,
@@ -453,7 +454,7 @@ def dashboard_stats(request):
         "defects": defect_summary(start, end),                        # A-6
         "ops": {                                                       # A-7
             "models": AIModelSerializer(AIModel.objects.order_by("id"), many=True).data,
-            "devices": DeviceSerializer(Device.objects.order_by("id"), many=True).data,
+            # "devices": DeviceSerializer(Device.objects.order_by("id"), many=True).data,  [12/10 Device 삭제]
             "ai_server": _ai_server_status(),
         },
     })

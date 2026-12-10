@@ -7,7 +7,8 @@
 
 from rest_framework import serializers
 
-from .models import AIModel, DetectionResult, Device, InferenceEvent, UploadedImage, User
+# from .models import AIModel, DetectionResult, Device, InferenceEvent, UploadedImage, User  [12/10 Device 삭제]
+from .models import AIModel, DetectionResult, InferenceEvent, UploadedImage, User
 
 
 # -----------------------------------------------------------------------------
@@ -103,7 +104,8 @@ class AIModelSerializer(serializers.ModelSerializer):
         fields = ["model_key", "version", "status"]
 
 
-class DeviceSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Device
-        fields = ["device_code", "device_type"]
+# [12/10 Device 삭제]
+# class DeviceSerializer(serializers.ModelSerializer):
+#     class Meta:
+#         model = Device
+#         fields = ["device_code", "device_type"]
