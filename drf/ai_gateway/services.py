@@ -15,6 +15,15 @@ class ApiError(APIException):
         super().__init__({"error": {"code": code, "message": message}})
 
 
+def _ai_error_code(res):
+    """AI 서버 오류 응답 {"error": {"code"}}에서 code를 꺼냄 — 형식이 다르면 빈 문자열"""
+    try:
+        code = res.json()["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return ""
+    return f" {code}" if isinstance(code, str) and code else ""
+
+
 def _call_ai(method, path, timeout=TIMEOUT_SEC, **kwargs):
     """AI 서버 호출 공통 함수 — 실패 유형별로 ApiError를 발생시킴"""
     url = f"{settings.AI_SERVICE_URL}{path}"
@@ -26,7 +35,8 @@ def _call_ai(method, path, timeout=TIMEOUT_SEC, **kwargs):
         raise ApiError(504, "AI_TIMEOUT", f"AI 서버가 {timeout}초 안에 응답하지 않았습니다")
 
     if not res.ok:
-        raise ApiError(502, "AI_BAD_RESPONSE", f"AI 서버 오류 응답 (HTTP {res.status_code})")
+        # AI 서버가 보낸 오류 코드(NOT_IMAGE 등)를 메시지에 붙여 원인을 바로 알 수 있게 함
+        raise ApiError(502, "AI_BAD_RESPONSE", f"AI 서버 오류 응답 (HTTP {res.status_code}{_ai_error_code(res)})")
     try:
         return res.json()
     except ValueError:
