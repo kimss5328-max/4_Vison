@@ -10,6 +10,7 @@
 실행: uvicorn main:app --port 8001   /   테스트: http://localhost:8001/docs
 """
 
+import hashlib
 import os
 import threading
 from pathlib import Path
@@ -28,6 +29,9 @@ MODEL_PATH = Path(os.getenv(
     REPO_ROOT / "model" / "subject8_kimchi_detection" / "models" / "final" / "final_best.pt",
 ))
 MODEL_KEY = "kimchi_yolo_v4_1s"  # DB AIModel.model_key와 같아야 한다
+# 위 MODEL_KEY에 해당하는 가중치의 sha256 (handoff sha256.txt). 다른 파일이면 쓰지 않는다
+MODEL_SHA256 = "1f26132663c0fcc723f85a8b2783e3fca22a6cd2d84a6b505fd11cdd2f28145b"
+DUMMY_KEY = "kimchi_dummy"     # 더미 결과용 이름. DB에 없으므로 Django가 저장하지 않는다 (502)
 IMGSZ = 1920                  # 교과 8 학습·평가 해상도
 CONF_MIN = 0.10               # 이 값 미만 검출만 버린다. 판정 기준(0.5)은 Django가 적용
 DEVICE = "0" if torch.cuda.is_available() else "cpu"  # GPU가 있으면 GPU
@@ -35,10 +39,21 @@ DEVICE = "0" if torch.cuda.is_available() else "cpu"  # GPU가 있으면 GPU
 app = FastAPI(title="kimchi ai_service")
 lock = threading.Lock()  # YOLO 모델은 동시에 두 요청이 쓰면 안 된다
 
-# 서버 시작 때 모델을 한 번만 불러온다. 파일이 없으면 서버는 켜지고 더미 모드로 동작한다.
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+# 서버 시작 때 모델을 한 번만 불러온다. 파일이 없거나 sha256이 다르면 서버는 켜지고 더미 모드로 동작한다.
 model = None
 load_error = None
 try:
+    actual = sha256_of(MODEL_PATH)               # 파일이 없으면 여기서 FileNotFoundError
+    if actual != MODEL_SHA256:
+        raise ValueError(f"가중치가 {MODEL_KEY}가 아님 (sha256 {actual[:12]}, 기대 {MODEL_SHA256[:12]})")
     model = YOLO(str(MODEL_PATH))
     # 첫 요청만 느린 문제 방지 (Django timeout 5초): 빈 이미지로 한 번 미리 추론
     model.predict(np.zeros((640, 640, 3), dtype=np.uint8), imgsz=IMGSZ, device=DEVICE, verbose=False)
@@ -64,7 +79,7 @@ def error(status_code, code, message):
 def health():
     """AI 서버와 모델이 준비됐는지 확인"""
     if model is None:
-        return {"status": "ok", "model_key": MODEL_KEY, "mode": "dummy"}  # 가중치 없음 → 더미 결과
+        return {"status": "ok", "model_key": DUMMY_KEY, "mode": "dummy"}  # 가중치 없음·sha 다름 → 더미 결과
     return {"status": "ok", "model_key": MODEL_KEY, "mode": "yolo", "device": "GPU" if DEVICE != "cpu" else "CPU"}
 
 
@@ -80,7 +95,7 @@ def predict(file: UploadFile = File(...)):
     height, width = image.shape[:2]
 
     if model is None:  # 더미 모드
-        return {"status": "ok", "model_key": MODEL_KEY, "image_size": {"width": width, "height": height},
+        return {"status": "ok", "model_key": DUMMY_KEY, "image_size": {"width": width, "height": height},
                 "detections": DUMMY_DETECTIONS, "inference_ms": 14.0}
 
     with lock:
