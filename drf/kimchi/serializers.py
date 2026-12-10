@@ -73,11 +73,14 @@ class InferenceEventSerializer(serializers.ModelSerializer):
 # -----------------------------------------------------------------------------
 # 회원가입 · 로그인
 # -----------------------------------------------------------------------------
-class SignupSerializer(serializers.Serializer):
-    """5 signup: 아이디 중복은 views에서 409로 처리한다"""
+class LoginSerializer(serializers.Serializer):
+    """6 login_view 입력 검수"""
 
     username = serializers.CharField(max_length=150)
-    password = serializers.CharField(write_only=True, max_length=128)
+    password = serializers.CharField(write_only=True, max_length=255)
+
+class SignupSerializer(LoginSerializer):
+    """5 signup: 아이디 중복은 views에서 409로 처리한다"""
 
     def create(self, validated_data):
         # create_user가 비밀번호를 암호화해서 저장한다. 가입하면 항상 작업자(is_director=False)
@@ -85,14 +88,6 @@ class SignupSerializer(serializers.Serializer):
             username=validated_data["username"],
             password=validated_data["password"],
         )
-
-
-class LoginSerializer(serializers.Serializer):
-    """6 login_view 입력 검수"""
-
-    username = serializers.CharField(max_length=150)
-    password = serializers.CharField(write_only=True, max_length=128)
-
 
 # -----------------------------------------------------------------------------
 # 관리자 통계 (ops)
