@@ -439,9 +439,15 @@ def dashboard_stats(request):
     start, end = _parse_period(request.query_params)
     today = timezone.localdate()
 
+    daily = inspection_summary(start, end)
+    # 오늘이 기간 안에 있으면 daily에서 꺼내 쓴다 (같은 날을 두 번 집계하지 않는다)
+    today_row = next((row for row in daily if row["date"] == today.isoformat()), None)
+    if today_row is None:
+        today_row = inspection_summary(today, today)[0]
+
     return Response({
-        "today": inspection_summary(today, today)[0],                 # A-4
-        "daily": inspection_summary(start, end),                      # A-5
+        "today": today_row,                                           # A-4
+        "daily": daily,                                               # A-5
         "defects": defect_summary(start, end),                        # A-6
         "ops": {                                                       # A-7
             "models": AIModelSerializer(AIModel.objects.order_by("id"), many=True).data,
