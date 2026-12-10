@@ -26,6 +26,7 @@ from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
@@ -61,6 +62,7 @@ from .serializers import (
 )
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp"}
+IMAGE_PAGE_SIZE = 20   # 이미지 목록 한 페이지 장수 (12/10 결정)
 
 
 # =============================================================================
@@ -142,13 +144,32 @@ class ImageView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        """3 image_list: 로그인한 사용자가 올린 이미지 목록 (?folder_name= 선택)"""
+        """3 image_list: 로그인한 사용자가 올린 이미지 목록 (?folder_name= 선택, ?page= 선택 — 20장씩)"""
         images = UploadedImage.objects.filter(user=request.user).order_by("id")
         folder_name = request.query_params.get("folder_name")
         if folder_name:
             images = images.filter(folder_name=folder_name)
-        data = UploadedImageSerializer(images, many=True).data
-        return Response({"count": len(data), "images": data})
+
+        # page가 없으면 지금처럼 전체를 돌려준다 (09 규약 5-4: 기존 JSON 키는 바꾸지 않는다)
+        page_number = request.query_params.get("page")
+        if page_number is None:
+            data = UploadedImageSerializer(images, many=True).data
+            return Response({"count": len(data), "images": data})
+
+        # page가 있으면 20장씩 잘라서 돌려준다. 키는 page, total_pages만 추가
+        paginator = Paginator(images, IMAGE_PAGE_SIZE)
+        try:
+            page = paginator.page(page_number)
+        except (PageNotAnInteger, EmptyPage):   # 숫자가 아니거나 없는 페이지
+            raise ApiError(404, "PAGE_NOT_FOUND", "없는 페이지입니다")
+
+        data = UploadedImageSerializer(page.object_list, many=True).data
+        return Response({
+            "count": paginator.count,             # 전체 장수 (page 없을 때와 같은 뜻)
+            "page": page.number,                  # 지금 페이지
+            "total_pages": paginator.num_pages,   # 전체 페이지 수
+            "images": data,
+        })
 
     def post(self, request):
         """2 upload_images: 폴더 이미지를 media/inspector/YYYY/MM/DD/에 저장하고 1장마다 1줄 저장"""
@@ -295,50 +316,55 @@ def inspect(request):
     except IntegrityError:
         raise ApiError(409, "DUPLICATE_REQUEST", "같은 요청이 이미 처리 중이거나 처리되었습니다")
 
-    # 5·6. AI 서버 호출. 실패하면 FAILED로 바꾸고 502·503·504 그대로 응답
-    ai_started = perf_counter()
+    # 여기부터 어떻게 끝나든(성공·오류·예상 못 한 오류) PENDING으로 남기지 않는다 (리뷰 3-1)
     try:
-        result = request_predict(upload)
-    except ApiError:
-        _mark_failed(job, {"ai_http": _elapsed_ms(ai_started), "total": _elapsed_ms(started)})
-        raise
-    ai_http_ms = _elapsed_ms(ai_started)
+        # 5·6. AI 서버 호출. 실패하면 FAILED로 바꾸고 502·503·504 그대로 응답
+        ai_started = perf_counter()
+        try:
+            result = request_predict(upload)
+        except ApiError:
+            _mark_failed(job, {"ai_http": _elapsed_ms(ai_started), "total": _elapsed_ms(started)})
+            raise
+        ai_http_ms = _elapsed_ms(ai_started)
 
-    # 7·8. 판정하고 InferenceEvent 1줄 + DetectionResult N줄 저장, Job SUCCESS
-    #      판정은 클래스별 기준, InferenceEvent.threshold에는 기본값만 저장 (12/9 결정)
-    threshold = settings.INSPECT_THRESHOLD
-    try:
-        ai_model = AIModel.objects.filter(model_key=result.get("model_key")).first()
-        if ai_model is None:
-            raise ValueError(f"등록되지 않은 model_key: {result.get('model_key')}")
-        detections = _parse_detections(
-            result.get("detections"), threshold, settings.INSPECT_THRESHOLD_BY_CLASS
-        )
-
-        with transaction.atomic():
-            event = InferenceEvent.objects.create(
-                event_id=f"evt-{uuid.uuid4()}",
-                job=job,
-                ai_model=ai_model,
-                decision=_decide(detections),
-                threshold=threshold,
+        # 7·8. 판정하고 InferenceEvent 1줄 + DetectionResult N줄 저장, Job SUCCESS
+        #      판정은 클래스별 기준, InferenceEvent.threshold에는 기본값만 저장 (12/9 결정)
+        threshold = settings.INSPECT_THRESHOLD
+        try:
+            ai_model = AIModel.objects.filter(model_key=result.get("model_key")).first()
+            if ai_model is None:
+                raise ValueError(f"등록되지 않은 model_key: {result.get('model_key')}")
+            detections = _parse_detections(
+                result.get("detections"), threshold, settings.INSPECT_THRESHOLD_BY_CLASS
             )
-            DetectionResult.objects.bulk_create(
-                DetectionResult(inference_event=event, **d) for d in detections
-            )
-            job.status = "SUCCESS"
-            job.durations_ms = {
-                "ai_http": ai_http_ms,
-                "inference": result.get("inference_ms"),
-                "total": _elapsed_ms(started),
-            }
-            job.save(update_fields=["status", "durations_ms"])
-    except (KeyError, TypeError, ValueError, IntegrityError, AttributeError) as e:
-        _mark_failed(job, {"ai_http": ai_http_ms, "total": _elapsed_ms(started)})
-        raise ApiError(502, "AI_BAD_RESPONSE", f"AI 서버 응답을 저장할 수 없습니다 ({e})")
 
-    # 9. 결과 응답
-    return Response(_inspect_response(event, already_inspected=False), status=status.HTTP_201_CREATED)
+            with transaction.atomic():
+                event = InferenceEvent.objects.create(
+                    event_id=f"evt-{uuid.uuid4()}",
+                    job=job,
+                    ai_model=ai_model,
+                    decision=_decide(detections),
+                    threshold=threshold,
+                )
+                DetectionResult.objects.bulk_create(
+                    DetectionResult(inference_event=event, **d) for d in detections
+                )
+                job.status = "SUCCESS"
+                job.durations_ms = {
+                    "ai_http": ai_http_ms,
+                    "inference": result.get("inference_ms"),
+                    "total": _elapsed_ms(started),
+                }
+                job.save(update_fields=["status", "durations_ms"])
+        except (KeyError, TypeError, ValueError, IntegrityError, AttributeError) as e:
+            _mark_failed(job, {"ai_http": ai_http_ms, "total": _elapsed_ms(started)})
+            raise ApiError(502, "AI_BAD_RESPONSE", f"AI 서버 응답을 저장할 수 없습니다 ({e})")
+
+        # 9. 결과 응답
+        return Response(_inspect_response(event, already_inspected=False), status=status.HTTP_201_CREATED)
+    finally:
+        # 위에서 SUCCESS나 FAILED로 바뀌었으면 아무 일도 하지 않는다
+        InspectionJob.objects.filter(pk=job.pk, status="PENDING").update(status="FAILED")
 
 # =============================================================================
 # 5. signup — 회원가입 (reg_account)
@@ -439,9 +465,15 @@ def dashboard_stats(request):
     start, end = _parse_period(request.query_params)
     today = timezone.localdate()
 
+    daily = inspection_summary(start, end)
+    # 오늘이 기간 안에 있으면 daily에서 꺼내 쓴다 (같은 날을 두 번 집계하지 않는다)
+    today_row = next((row for row in daily if row["date"] == today.isoformat()), None)
+    if today_row is None:
+        today_row = inspection_summary(today, today)[0]
+
     return Response({
-        "today": inspection_summary(today, today)[0],                 # A-4
-        "daily": inspection_summary(start, end),                      # A-5
+        "today": today_row,                                           # A-4
+        "daily": daily,                                               # A-5
         "defects": defect_summary(start, end),                        # A-6
         "ops": {                                                       # A-7
             "models": AIModelSerializer(AIModel.objects.order_by("id"), many=True).data,

@@ -13,6 +13,7 @@
 """
 
 import uuid
+from datetime import timedelta
 
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.db import models
@@ -162,6 +163,16 @@ class InspectionJob(models.Model):
                 name="ck_job_status",
             ),
         ]
+
+    @classmethod
+    def fail_stale(cls, minutes=1):
+        """오래된 PENDING을 FAILED로 바꾸고, 바꾼 건수를 돌려준다 (리뷰 3-1)
+
+        AI 서버 호출 제한이 5초라서 minutes분 넘게 PENDING이면 죽은 요청이다.
+        서버를 켤 때는 minutes=0으로 부른다 (그 전에 만든 PENDING은 모두 죽은 요청).
+        """
+        cutoff = timezone.now() - timedelta(minutes=minutes)
+        return cls.objects.filter(status="PENDING", created_at__lte=cutoff).update(status="FAILED")
 
 
 # =============================================================================
