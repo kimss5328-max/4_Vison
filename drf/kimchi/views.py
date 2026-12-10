@@ -195,15 +195,6 @@ def _elapsed_ms(start):
     return round((perf_counter() - start) * 1000, 1)
 
 
-def _latest_success_event(image):
-    """이 이미지의 마지막 성공 추론 결과 (없으면 None)"""
-    return (
-        InferenceEvent.objects.filter(job__image=image, job__status="SUCCESS")
-        .order_by("-recorded_at")
-        .first()
-    )
-
-
 def _read_image_for_ai(image):
     """저장된 이미지 파일을 AI 서버로 보낼 수 있는 업로드 파일 형태로 만든다"""
     try:
@@ -289,7 +280,7 @@ def inspect(request):
         raise ApiError(404, "IMAGE_NOT_FOUND", "이미지가 없습니다")
 
     # 3. 이미 성공한 추론이 있으면 저장된 결과를 200으로
-    saved = _latest_success_event(image)
+    saved = image.latest_success_event()
     if saved:
         return Response(_inspect_response(saved, already_inspected=True), status=status.HTTP_200_OK)
 
