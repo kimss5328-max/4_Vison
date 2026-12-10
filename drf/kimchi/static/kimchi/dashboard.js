@@ -151,7 +151,7 @@ function addStatusRow(name, small, badgeText, badgeColor) {
   badge.className = `badge ${badgeColor}`;
   badge.textContent = badgeText;
   row.append(left, badge);
-  opsStatus.appendChild(row);
+  currentGroup.appendChild(row);
 }
 
 let currentGroup = null;                                      // 지금 줄을 넣을 묶음 (AI 서버 / 모델 / 장치)
