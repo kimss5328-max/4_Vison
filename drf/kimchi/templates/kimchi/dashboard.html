@@ -1,0 +1,48 @@
+{% extends "kimchi/base.html" %}
+{% load static %}
+
+{% block title %}관리자 페이지 | 김치 이물 검사{% endblock %}
+
+{% block content %}
+<!-- SCR-002 관리자 페이지 (/dashboard/) — 스크롤 없이 한 화면 -->
+
+<!-- 헤더 (위에 고정): 제목 | A-3 작업자 페이지 ... 사용자 정보, A-8 로그아웃 -->
+<header class="app-header">
+  <span class="app-title">김치 이물 검사<small>관리자 페이지</small></span>
+  <button type="button" id="user_btn">작업자 페이지</button>             <!-- A-3 -->
+  <span class="spacer"></span>
+  <p id="stats_msg" role="status"></p>
+  <span id="user_info">{{ username }} (관리자)</span>
+  <button type="button" id="logout">로그아웃</button>                    <!-- A-8 -->
+</header>
+
+<main class="dashboard">
+  <!-- 왼쪽: A-4 오늘의 검사 현황, A-7 운영 현황 -->
+  <section class="dash-left">
+    <div class="card today-card">                                        <!-- A-4 -->
+      <h2 class="panel-title" id="today_title">오늘의 검사 현황</h2>
+      <div id="today_summary" class="kpi-grid"></div>
+    </div>
+    <div class="card ops-card">                                          <!-- A-7 -->
+      <h2 class="panel-title">AI 모델 및 장치 운영 현황</h2>
+      <div id="ops_status"></div>
+    </div>
+  </section>
+
+  <!-- 오른쪽: A-5 날짜별, A-6 불량 유형별 (둘 다 검사한 날 최근 7일) -->
+  <section class="dash-right">
+    <div class="chart-box">                                              <!-- A-5 -->
+      <canvas id="daily_chart"></canvas>
+      <p class="chart-empty" id="daily_empty" hidden>최근 7일 검사 기록이 없습니다 · 예시 모양</p>
+    </div>
+    <div class="chart-box">                                              <!-- A-6 -->
+      <canvas id="defect_chart"></canvas>
+      <p class="chart-empty" id="defect_empty" hidden>최근 7일 검사 기록이 없습니다 · 예시 모양</p>
+    </div>
+  </section>
+</main>
+{% endblock %}
+
+{% block scripts %} <!-- 관리자 페이지 전용 JS 파일 연결 -->
+<script src="{% static 'kimchi/dashboard.js' %}" defer></script>
+{% endblock %}
