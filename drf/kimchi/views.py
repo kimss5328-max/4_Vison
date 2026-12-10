@@ -43,7 +43,7 @@ from ai_gateway.services import ApiError, check_health, request_predict
 from .models import (
     AIModel,
     DetectionResult,
-    Device,
+    # Device,  [12/10 Device 삭제]
     InferenceEvent,
     InspectionJob,
     UploadedImage,
@@ -52,7 +52,7 @@ from .models import (
 from .mart import defect_summary, inspection_summary
 from .serializers import (
     AIModelSerializer,
-    DeviceSerializer,
+    # DeviceSerializer,  [12/10 Device 삭제]
     InferenceEventSerializer,
     InspectRequestSerializer,
     LoginSerializer,
@@ -159,7 +159,10 @@ class ImageView(APIView):
         folder_name = (request.data.get("folder_name") or "").strip()
         if not folder_name or len(folder_name) > 255:
             raise ApiError(400, "INVALID_INPUT", "folder_name을 1~255자로 넣어 주세요")
-
+        # [12/10 Device 삭제] 장치를 찾지 않는다
+        # device = Device.objects.filter(device_code=settings.DEVICE_CODE).first()
+        # if device is None:
+        #     raise ApiError(400, "DEVICE_NOT_REGISTERED", f"등록되지 않은 장치입니다: {settings.DEVICE_CODE}")
         # 하나라도 이미지가 아니면 아무것도 저장하지 않는다
         for f in files:
             ext = os.path.splitext(f.name)[1].lower()
@@ -175,6 +178,7 @@ class ImageView(APIView):
                 stored_path = default_storage.save(f"{day_dir}/{name}", f)  # 이름이 겹치면 뒤에 문자가 붙음
                 saved.append(UploadedImage.objects.create(
                     user=request.user,
+                    # device = device,  [12/10 Device 삭제]
                     folder_name=folder_name,
                     original_name=name,
                     file_path=stored_path,
@@ -191,15 +195,6 @@ def _elapsed_ms(start):
     return round((perf_counter() - start) * 1000, 1)
 
 
-def _latest_success_event(image):
-    """이 이미지의 마지막 성공 추론 결과 (없으면 None)"""
-    return (
-        InferenceEvent.objects.filter(job__image=image, job__status="SUCCESS")
-        .order_by("-recorded_at")
-        .first()
-    )
-
-
 def _read_image_for_ai(image):
     """저장된 이미지 파일을 AI 서버로 보낼 수 있는 업로드 파일 형태로 만든다"""
     try:
@@ -211,8 +206,9 @@ def _read_image_for_ai(image):
     return SimpleUploadedFile(image.original_name, content, content_type=content_type)
 
 
-def _parse_detections(raw, threshold):
-    """AI 서버 detections를 검사하고 is_valid를 붙인다. 형식이 틀리면 ValueError"""
+def _parse_detections(raw, threshold, threshold_by_class):
+    """AI 서버 detections를 검사하고 is_valid를 붙인다. 형식이 틀리면 ValueError
+    기준: threshold_by_class에 있는 클래스는 그 값, 없으면 threshold (12/9 결정)"""
     if not isinstance(raw, list):
         raise ValueError("detections가 목록이 아님")
 
@@ -224,13 +220,14 @@ def _parse_detections(raw, threshold):
         box = d["box"]
         if not (isinstance(box, list) and len(box) == 4 and all(is_number(v) for v in box)):
             raise ValueError("box는 숫자 4개 [x1, y1, x2, y2]")
+        class_id = int(d["class_id"])            # AI 서버 번호 그대로 (0~6은 DB CHECK가 확인)
         confidence = float(d["confidence"])
         parsed.append({
-            "class_id": int(d["class_id"]),       # AI 서버 번호 그대로 (0~6은 DB CHECK가 확인)
+            "class_id": class_id,
             "label": str(d["label"])[:50],
             "confidence": confidence,
             "box": box,                          # 원본 픽셀 좌표 그대로
-            "is_valid": confidence >= threshold,
+            "is_valid": confidence >= threshold_by_class.get(class_id, threshold),
         })
     return parsed
 
@@ -268,7 +265,6 @@ def _mark_failed(job, durations):
     job.durations_ms = durations
     job.save(update_fields=["status", "durations_ms"])
 
-
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def inspect(request):
@@ -284,7 +280,7 @@ def inspect(request):
         raise ApiError(404, "IMAGE_NOT_FOUND", "이미지가 없습니다")
 
     # 3. 이미 성공한 추론이 있으면 저장된 결과를 200으로
-    saved = _latest_success_event(image)
+    saved = image.latest_success_event()
     if saved:
         return Response(_inspect_response(saved, already_inspected=True), status=status.HTTP_200_OK)
 
@@ -309,12 +305,15 @@ def inspect(request):
     ai_http_ms = _elapsed_ms(ai_started)
 
     # 7·8. 판정하고 InferenceEvent 1줄 + DetectionResult N줄 저장, Job SUCCESS
+    #      판정은 클래스별 기준, InferenceEvent.threshold에는 기본값만 저장 (12/9 결정)
     threshold = settings.INSPECT_THRESHOLD
     try:
         ai_model = AIModel.objects.filter(model_key=result.get("model_key")).first()
         if ai_model is None:
             raise ValueError(f"등록되지 않은 model_key: {result.get('model_key')}")
-        detections = _parse_detections(result.get("detections"), threshold)
+        detections = _parse_detections(
+            result.get("detections"), threshold, settings.INSPECT_THRESHOLD_BY_CLASS
+        )
 
         with transaction.atomic():
             event = InferenceEvent.objects.create(
@@ -340,7 +339,6 @@ def inspect(request):
 
     # 9. 결과 응답
     return Response(_inspect_response(event, already_inspected=False), status=status.HTTP_201_CREATED)
-
 
 # =============================================================================
 # 5. signup — 회원가입 (reg_account)
@@ -400,11 +398,12 @@ def dashboard(request):
         return redirect("kimchi:inspector")
     if not request.user.is_director:
         return JsonResponse(
-            {"error": {"code": "FORBIDDEN", "message": "관리자만 사용할 수 있습니다"}}, status=403
+            {"error": {"code": "FORBIDDEN", "message": "관리자만 사용할 수 있습니다"}},
+            status=403,
+            json_dumps_params={"ensure_ascii": False},
         )
     return _render_page(request, "kimchi/dashboard.html",
                         {"username": request.user.username}, "관리자 페이지")
-
 
 # =============================================================================
 # 9. dashboard_stats — 관리자 통계
@@ -446,7 +445,7 @@ def dashboard_stats(request):
         "defects": defect_summary(start, end),                        # A-6
         "ops": {                                                       # A-7
             "models": AIModelSerializer(AIModel.objects.order_by("id"), many=True).data,
-            "devices": DeviceSerializer(Device.objects.order_by("id"), many=True).data,
+            # "devices": DeviceSerializer(Device.objects.order_by("id"), many=True).data,  [12/10 Device 삭제]
             "ai_server": _ai_server_status(),
         },
     })
