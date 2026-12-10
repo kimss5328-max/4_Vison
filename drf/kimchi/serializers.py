@@ -30,11 +30,7 @@ class UploadedImageSerializer(serializers.ModelSerializer):
         return obj.file_path.url if obj.file_path else None
 
     def get_decision(self, obj):
-        event = (
-            InferenceEvent.objects.filter(job__image=obj, job__status="SUCCESS")
-            .order_by("-recorded_at")
-            .first()
-        )
+        event = obj.latest_success_event()   # 조회 조건은 models.py 한 곳에만 둔다 (S-3)
         return event.decision if event else None
 
 
