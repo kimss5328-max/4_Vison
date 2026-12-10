@@ -1,12 +1,15 @@
 """
 김치 이물 검사 서비스 — kimchi/models.py
-기준: Step 6 · 6-1 테이블 명세서 (테이블 8개, InferenceFeedback 제외)
+기준: Step 6 · 6-1 테이블 명세서 (테이블 8개 → 12/10 Device 삭제로 7개, InferenceFeedback 제외)
       Step 6 · 6-2 제약조건·인덱스 (각 클래스의 class Meta)
 
 공통 규칙
 - id 컬럼은 적지 않아도 자동 생성 (BIGINT 자동 증가). InspectionJob만 UUID로 직접 지정
 - ForeignKey 이름 뒤에 _id가 붙어서 DB 컬럼이 됨  (user → user_id)
-- on_delete는 임시로 전부 CASCADE (팀 회의 후 image, ai_model은 PROTECT 검토)
+- on_delete (12/10 결정)
+    PROTECT: 사용자·이미지·AI 모델 → 검사 기록이 남아 있으면 삭제할 수 없다
+    CASCADE: 검사 요청 → 검사 결과 → 검출 이물 → 한 세트라서 같이 지워진다
+- Device 표는 12/10 삭제하기로 함 (관련 코드는 [12/10 Device 삭제] 주석으로 남김)
 """
 
 import uuid
@@ -72,12 +75,23 @@ class User(AbstractBaseUser):
 # 2. kimchi_uploadedimage — 업로드 이미지 1장
 # =============================================================================
 class UploadedImage(models.Model):
-    user = models.ForeignKey(User, on_delete=models.CASCADE)          # user_id (FK)
+    user = models.ForeignKey(User, on_delete=models.PROTECT)          # user_id (FK) 이미지를 올린 사용자는 삭제 불가
     folder_name = models.CharField(max_length=255)                    # 작업자가 선택한 폴더
     original_name = models.CharField(max_length=255)                  # 원본 파일명
     file_path = models.FileField(upload_to="uploads/", max_length=255)  # media 기준 경로
     uploaded_at = models.DateTimeField(auto_now_add=True)             # 업로드 시간
-    device = models.ForeignKey("Device", on_delete=models.PROTECT)   # device_id (FK) 
+    # device = models.ForeignKey("Device", on_delete=models.PROTECT)   # device_id (FK)  [12/10 Device 삭제]
+
+    def latest_success_event(self):
+        """이 이미지의 마지막 성공 추론 결과 (없으면 None)
+
+        목록의 decision(serializers)과 검사 API의 "이미 검사함" 판단(views)이 같이 쓴다 (S-3)
+        """
+        return (
+            InferenceEvent.objects.filter(job__image=self, job__status="SUCCESS")
+            .order_by("-recorded_at")
+            .first()
+        )
 
 
 # =============================================================================
@@ -102,25 +116,26 @@ class AIModel(models.Model):
         ]
 
 
-# =============================================================================
-# 4. kimchi_device — 검사 장치 1대
-# =============================================================================
-class Device(models.Model):
-    device_code = models.CharField(max_length=50, unique=True)        # 예: PC-01 (UK)
-    device_type = models.CharField(
-        max_length=6,
-        choices=[("PC", "PC"), ("CAMERA", "CAMERA")],
-    )
-    device_status = (models.BooleanField(default=False))
-
-    class Meta:
-        constraints = [
-            # 6-2 CHECK: device_type은 PC, CAMERA 중 하나
-            models.CheckConstraint(
-                condition=Q(device_type__in=["PC", "CAMERA"]),
-                name="ck_device_type",
-            ),
-        ]
+# [12/10 Device 삭제] 이미지는 PC에서 받는 것으로 설계. 아래 Device 표는 쓰지 않는다
+# # =============================================================================
+# # 4. kimchi_device — 검사 장치 1대
+# # =============================================================================
+# class Device(models.Model):
+#     device_code = models.CharField(max_length=50, unique=True)        # 예: PC-01 (UK)
+#     device_type = models.CharField(
+#         max_length=6,
+#         choices=[("PC", "PC"), ("CAMERA", "CAMERA")],
+#     )
+#     device_status = (models.BooleanField(default=False))
+#
+#     class Meta:
+#         constraints = [
+#             # 6-2 CHECK: device_type은 PC, CAMERA 중 하나
+#             models.CheckConstraint(
+#                 condition=Q(device_type__in=["PC", "CAMERA"]),
+#                 name="ck_device_type",
+#             ),
+#         ]
 
 
 # =============================================================================
@@ -129,8 +144,8 @@ class Device(models.Model):
 class InspectionJob(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)  # UUID PK
     request_id = models.CharField(max_length=64, unique=True)         # 중복 클릭 방지 키 (UK)
-    user = models.ForeignKey(User, on_delete=models.CASCADE)          # user_id (FK)
-    image = models.ForeignKey(UploadedImage, on_delete=models.CASCADE)  # image_id (FK) ※PROTECT 검토
+    user = models.ForeignKey(User, on_delete=models.PROTECT)          # user_id (FK) 검사 기록이 있는 사용자는 삭제 불가
+    image = models.ForeignKey(UploadedImage, on_delete=models.PROTECT)  # image_id (FK) 검사 기록이 있는 이미지는 삭제 불가
     status = models.CharField(
         max_length=7,
         choices=[("PENDING", "PENDING"), ("SUCCESS", "SUCCESS"), ("FAILED", "FAILED")],
@@ -154,14 +169,14 @@ class InspectionJob(models.Model):
 # =============================================================================
 class InferenceEvent(models.Model):
     event_id = models.CharField(max_length=64, unique=True)           # 결과 키 (UK)
-    job = models.OneToOneField(InspectionJob, on_delete=models.CASCADE)  # job_id (FK + UK) 요청 1건당 결과 1건
+    job = models.OneToOneField(InspectionJob, on_delete=models.CASCADE)  # job_id (FK + UK) 요청 1건당 결과 1건, 요청을 지우면 같이 지워짐
     decision = models.CharField(
         max_length=7,
         choices=[("OK", "OK"), ("NG", "NG"), ("UNKNOWN", "UNKNOWN")],
     )
     threshold = models.FloatField()                                   # 판정 신뢰도 기준 (0~1)
     recorded_at = models.DateTimeField(default=timezone.now)          # 기록 시간
-    ai_model = models.ForeignKey(AIModel, on_delete=models.CASCADE, db_column="model_id")   #모델 ID FK
+    ai_model = models.ForeignKey(AIModel, on_delete=models.PROTECT, db_column="model_id")   # model_id (FK) 검사 결과가 있는 모델은 삭제 불가
 
     class Meta:
         constraints = [
@@ -188,7 +203,7 @@ class InferenceEvent(models.Model):
 # 7. kimchi_detectionresult — 검출 이물 1개
 # =============================================================================
 class DetectionResult(models.Model):
-    inference_event = models.ForeignKey(InferenceEvent, on_delete=models.CASCADE)  # inference_event_id (FK)
+    inference_event = models.ForeignKey(InferenceEvent, on_delete=models.CASCADE)  # inference_event_id (FK) 결과를 지우면 같이 지워짐
     class_id = models.SmallIntegerField()                             # 0~6
     label = models.CharField(max_length=50)                           # 클래스 이름
     confidence = models.FloatField()                                  # 0~1

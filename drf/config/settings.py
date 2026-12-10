@@ -129,7 +129,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/5.2/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'ko-kr'
 
 TIME_ZONE = "Asia/Seoul"
 
@@ -200,7 +200,7 @@ def _parse_threshold_by_class(text):
 INSPECT_THRESHOLD_BY_CLASS = _parse_threshold_by_class(
     os.getenv("INSPECT_THRESHOLD_BY_CLASS", "5:0.20")
 )
-DEVICE_CODE = os.getenv("DEVICE_CODE", "PC-01")
+# DEVICE_CODE = os.getenv("DEVICE_CODE", "PC-01")  [12/10 Device 삭제]
 
 # 로그인 유지: 마지막 요청 후 10분 동안 요청이 없으면 로그아웃 (12/7 결정)
 # 세션(화면): 10분, 요청마다 10분 다시 시작

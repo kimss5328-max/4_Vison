@@ -44,7 +44,7 @@ from ai_gateway.services import ApiError, check_health, request_predict
 from .models import (
     AIModel,
     DetectionResult,
-    Device,
+    # Device,  [12/10 Device 삭제]
     InferenceEvent,
     InspectionJob,
     UploadedImage,
@@ -53,7 +53,7 @@ from .models import (
 from .mart import defect_summary, inspection_summary
 from .serializers import (
     AIModelSerializer,
-    DeviceSerializer,
+    # DeviceSerializer,  [12/10 Device 삭제]
     InferenceEventSerializer,
     InspectRequestSerializer,
     LoginSerializer,
@@ -180,9 +180,10 @@ class ImageView(APIView):
         folder_name = (request.data.get("folder_name") or "").strip()
         if not folder_name or len(folder_name) > 255:
             raise ApiError(400, "INVALID_INPUT", "folder_name을 1~255자로 넣어 주세요")
-        device = Device.objects.filter(device_code=settings.DEVICE_CODE).first()
-        if device is None:
-            raise ApiError(400, "DEVICE_NOT_REGISTERED", f"등록되지 않은 장치입니다: {settings.DEVICE_CODE}")
+        # [12/10 Device 삭제] 장치를 찾지 않는다
+        # device = Device.objects.filter(device_code=settings.DEVICE_CODE).first()
+        # if device is None:
+        #     raise ApiError(400, "DEVICE_NOT_REGISTERED", f"등록되지 않은 장치입니다: {settings.DEVICE_CODE}")
         # 하나라도 이미지가 아니면 아무것도 저장하지 않는다
         for f in files:
             ext = os.path.splitext(f.name)[1].lower()
@@ -198,7 +199,7 @@ class ImageView(APIView):
                 stored_path = default_storage.save(f"{day_dir}/{name}", f)  # 이름이 겹치면 뒤에 문자가 붙음
                 saved.append(UploadedImage.objects.create(
                     user=request.user,
-                    device = device,
+                    # device = device,  [12/10 Device 삭제]
                     folder_name=folder_name,
                     original_name=name,
                     file_path=stored_path,
@@ -213,15 +214,6 @@ class ImageView(APIView):
 # =============================================================================
 def _elapsed_ms(start):
     return round((perf_counter() - start) * 1000, 1)
-
-
-def _latest_success_event(image):
-    """이 이미지의 마지막 성공 추론 결과 (없으면 None)"""
-    return (
-        InferenceEvent.objects.filter(job__image=image, job__status="SUCCESS")
-        .order_by("-recorded_at")
-        .first()
-    )
 
 
 def _read_image_for_ai(image):
@@ -309,7 +301,7 @@ def inspect(request):
         raise ApiError(404, "IMAGE_NOT_FOUND", "이미지가 없습니다")
 
     # 3. 이미 성공한 추론이 있으면 저장된 결과를 200으로
-    saved = _latest_success_event(image)
+    saved = image.latest_success_event()
     if saved:
         return Response(_inspect_response(saved, already_inspected=True), status=status.HTTP_200_OK)
 
@@ -474,7 +466,7 @@ def dashboard_stats(request):
         "defects": defect_summary(start, end),                        # A-6
         "ops": {                                                       # A-7
             "models": AIModelSerializer(AIModel.objects.order_by("id"), many=True).data,
-            "devices": DeviceSerializer(Device.objects.order_by("id"), many=True).data,
+            # "devices": DeviceSerializer(Device.objects.order_by("id"), many=True).data,  [12/10 Device 삭제]
             "ai_server": _ai_server_status(),
         },
     })

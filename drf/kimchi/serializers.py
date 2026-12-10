@@ -7,7 +7,8 @@
 
 from rest_framework import serializers
 
-from .models import AIModel, DetectionResult, Device, InferenceEvent, UploadedImage, User
+# from .models import AIModel, DetectionResult, Device, InferenceEvent, UploadedImage, User  [12/10 Device 삭제]
+from .models import AIModel, DetectionResult, InferenceEvent, UploadedImage, User
 
 
 # -----------------------------------------------------------------------------
@@ -29,11 +30,7 @@ class UploadedImageSerializer(serializers.ModelSerializer):
         return obj.file_path.url if obj.file_path else None
 
     def get_decision(self, obj):
-        event = (
-            InferenceEvent.objects.filter(job__image=obj, job__status="SUCCESS")
-            .order_by("-recorded_at")
-            .first()
-        )
+        event = obj.latest_success_event()   # 조회 조건은 models.py 한 곳에만 둔다 (S-3)
         return event.decision if event else None
 
 
@@ -98,7 +95,8 @@ class AIModelSerializer(serializers.ModelSerializer):
         fields = ["model_key", "version", "status"]
 
 
-class DeviceSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Device
-        fields = ["device_code", "device_type"]
+# [12/10 Device 삭제]
+# class DeviceSerializer(serializers.ModelSerializer):
+#     class Meta:
+#         model = Device
+#         fields = ["device_code", "device_type"]

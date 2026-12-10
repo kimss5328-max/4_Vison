@@ -1,0 +1,156 @@
+/* =========================================================
+   김치 이물 검사 — 화면 스타일 (사용자·관리자 공통 다크 테마)
+   1 기본 · 2 버튼·입력창 · 3 카드·제목 · 4 배지 · 5 헤더
+   6 SCR-001 사용자 페이지 · 7 SCR-002 관리자 페이지
+   ========================================================= */
+
+/* 1. 기본 */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: "Noto Sans KR", sans-serif; background: #0b0b10; color: #ececf1; }
+[hidden] { display: none !important; }
+p { margin: 0; }
+
+/* 2. 버튼·입력창 (보라색 둥근 버튼) */
+button, .btn {
+  padding: 8px 16px; border: 1px solid #8b5cf6; border-radius: 999px;
+  background: #8b5cf6; color: #fff; font-size: 14px; white-space: nowrap;
+  cursor: pointer; text-decoration: none; font-family: inherit;
+}
+button:hover, .btn:hover { background: #7c3aed; }
+button:disabled { cursor: wait; opacity: 0.6; }
+label.btn { display: block; text-align: center; }
+input {
+  background: #15151b; color: #ececf1; border: 1px solid #2a2a33;
+  border-radius: 10px; padding: 7px 10px; font-size: 13px; font-family: inherit;
+}
+
+/* 3. 카드·제목 */
+.card { background: #15151b; border: 1px solid #26262f; border-radius: 18px; padding: 16px; }
+.panel-title { font-size: 16px; font-weight: 700; color: #fff; margin: 0 0 12px; }
+
+/* 4. 상태 배지 (점 + 테두리 알약 모양) */
+.badge {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 72px; padding: 3px 10px; border-radius: 999px; border: 1px solid transparent;
+  font-size: 11px; font-weight: 700; white-space: nowrap;
+}
+.badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.badge.ok      { background: rgba(74,222,128,.12);  border-color: rgba(74,222,128,.35);  color: #4ade80; }
+.badge.ng      { background: rgba(251,113,133,.12); border-color: rgba(251,113,133,.35); color: #fb7185; }
+.badge.unknown { background: rgba(250,204,21,.12);  border-color: rgba(250,204,21,.35);  color: #facc15; }
+.badge.pending { background: rgba(161,161,170,.1);  border-color: rgba(161,161,170,.3);  color: #a1a1aa; }
+.badge.info    { background: rgba(139,92,246,.12);  border-color: rgba(139,92,246,.4);   color: #c4b5fd; }
+
+/* 5. 헤더 (두 페이지 공통, 위에 고정 + 아래 구분선) */
+.app-header {
+  position: sticky; top: 0; z-index: 2; height: 64px;
+  display: flex; align-items: center; gap: 12px; padding: 0 16px;
+  background: #0b0b10; border-bottom: 1px solid #2a2a33;
+}
+.app-title { display: flex; align-items: center; gap: 16px; margin-right: 16px; font-size: 16px; font-weight: 700; color: #fff; }
+.app-title small { padding-left: 16px; border-left: 1px solid #3a3a44; color: #a1a1aa; font-size: 14px; font-weight: 400; }
+.spacer { flex: 1; }
+.login-inline { display: flex; align-items: center; gap: 8px; }
+#user_info { color: #a1a1aa; font-size: 14px; }
+#auth_msg, #stats_msg { color: #fb7185; font-size: 12px; }
+#user_id { width: 130px; }
+/* U-6 보기 버튼을 비밀번호 칸 안 오른쪽에 */
+.pw-wrap { position: relative; display: inline-block; }
+.pw-wrap input { width: 170px; padding-right: 64px; }
+#pw_toggle_btn {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  padding: 3px 10px; font-size: 12px; background: transparent; border: 1px solid #3a3a44; color: #c4b5fd;
+}
+
+/* 6. SCR-001 사용자 페이지: 왼쪽 | 가운데 | 오른쪽, 헤더 아래 한 화면 */
+.inspector {
+  height: calc(100vh - 64px); display: grid; grid-template-columns: 220px 1fr 250px;
+  gap: 12px; padding: 12px 16px;
+}
+.col-left, .col-right { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+#upload_msg { color: #a1a1aa; font-size: 12px; }
+
+/* U-5 이미지 목록: 파일명 | 배지 */
+.list-card { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+#img_list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+#img_list li {
+  display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center;
+  padding: 8px 10px; border-radius: 10px; border-bottom: 1px solid #1f1f27;
+  font-size: 13px; color: #d6d6de; cursor: pointer;
+}
+#img_list li:hover { background: #1c1c23; }
+#img_list .badge { min-width: 56px; }
+#img_list li.selected { background: #2e2650; color: #fff; }
+#img_list .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* U-1·U-4: 카드 안에서 가로·세로 가운데 */
+.col-center { min-height: 0; }
+.center-card { height: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px; }
+.img-block { flex: 1; min-width: 0; }
+.frame { aspect-ratio: 4848 / 2704; border-radius: 12px; background: #1c1c23; overflow: hidden; }
+#main_img, #ai_img { display: block; width: 100%; height: 100%; object-fit: contain; }
+#main_img:not([src]) { visibility: hidden; }   /* 아직 고른 사진이 없으면 빈 칸만 */
+.cap { margin-top: 10px; color: #71717a; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 오른쪽 검사 카드: U-2 → U-8 → U-7 → U-11(맨 아래) */
+.inspect-card { flex: 1; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.inspect-card .panel-title { margin: 0; }
+#ai_btn { width: 100%; padding: 12px; font-size: 16px; }
+.sec { border-top: 1px solid #26262f; padding-top: 14px; }
+.sec-title { font-size: 13px; font-weight: 700; color: #a1a1aa; margin-bottom: 8px; }
+.sec-bottom { margin-top: auto; }
+#result_text { font-size: 22px; font-weight: 700; }
+#result_text .ok { color: #4ade80; }
+#result_text .ng { color: #fb7185; }
+#result_text .unknown { color: #facc15; }
+#class_list { list-style: none; margin: 0; padding: 0; max-height: 30vh; overflow-y: auto; }
+#class_list li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #1f1f27; color: #d6d6de; font-size: 14px; }
+#class_all { color: #d6d6de; font-size: 14px; }
+
+/* 7. SCR-002 관리자 페이지: 왼쪽 A-4·A-7 | 오른쪽 A-5·A-6, 스크롤 없이 */
+.dashboard {
+  height: calc(100vh - 64px); display: grid; grid-template-columns: 360px 1fr;
+  gap: 16px; padding: 16px;
+}
+.dash-left, .dash-right { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+
+/* A-4: 남는 높이를 채워서 A-7 아래 선이 A-6 아래 선과 맞게 */
+/* A-4 : A-7 = 1 : 1 높이로 나눠서, A-7 아래 선이 A-6 아래 선과 맞게 */
+.today-card { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; }
+.ops-card { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; }
+#ops_status { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; }   /* 묶음 3개를 고르게 띄움 */
+.kpi-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 8px; }
+.kpi {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  background: #1c1c23; border: 1px solid #2a2a33; border-radius: 12px; padding: 10px;
+}
+.kpi-label { color: #a1a1aa; font-size: 12px; }
+.kpi-value { font-size: 30px; font-weight: 600; margin-top: 2px; }
+.kpi-value.ok { color: #4ade80; }
+.kpi-value.ng { color: #fb7185; }
+
+/* A-7 운영 현황 줄: 이름 | 배지 */
+.ops-sub { font-size: 12px; color: #71717a; font-weight: 700; margin-bottom: 2px; }
+.status-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid #1f1f27; color: #d6d6de; font-size: 14px; }
+.status-row small { color: #71717a; margin-left: 6px; }
+
+/* A-5·A-6 그래프 칸: 화면 높이를 반씩 나눠 씀 */
+.chart-box {
+  flex: 1; min-height: 0; position: relative;
+  background: #15151b; border: 1px solid #26262f; border-radius: 18px;
+}
+.chart-box canvas { display: block; width: 100%; height: 100%; }
+.chart-empty {
+  position: absolute; left: 50%; top: 55%; transform: translate(-50%, -50%);
+  background: #1c1c23; border: 1px solid #2a2a33; color: #a1a1aa;
+  font-size: 13px; padding: 6px 12px; border-radius: 999px; white-space: nowrap;
+}
+
+/* 창이 좁을 때: 세로로 쌓고 스크롤 허용 */
+@media (max-width: 1100px) {
+  .inspector, .dashboard { height: auto; grid-template-columns: 1fr; }
+  .center-card { flex-direction: column; }
+  .chart-box { height: 320px; flex: none; }
+  .app-header { height: auto; min-height: 64px; flex-wrap: wrap; padding: 8px 16px; }
+}

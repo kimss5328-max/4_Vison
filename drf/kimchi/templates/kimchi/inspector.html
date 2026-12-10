@@ -1,0 +1,92 @@
+{% extends "kimchi/base.html" %}
+{% load static %}
+
+{% block title %}사용자 페이지 | 김치 이물 검사{% endblock %}
+
+{% block content %}
+<!-- SCR-001 사용자 페이지 (/inspector/) -->
+
+<!-- 헤더 (위에 고정): 제목 | U-10 관리자 페이지 ... U-6 로그인 또는 U-6-1 사용자 정보 -->
+<header class="app-header">
+  <span class="app-title">김치 이물 검사<small>사용자 페이지</small></span>
+
+  <!-- U-10 관리자 페이지 버튼: 관리자만 보임 -->
+  <button type="button" id="admin_btn" {% if not is_director %}hidden{% endif %}>관리자 페이지</button>
+  <span class="spacer"></span>
+
+  <!-- U-6 로그인·회원가입: 로그인 전에만 보임 -->
+  <div id="login_box" class="login-inline" {% if username %}hidden{% endif %}>
+    <p id="auth_msg" role="status"></p>
+    <input type="text" id="user_id" placeholder="아이디" autocomplete="username">
+    <span class="pw-wrap">
+      <input type="password" id="user_pw" placeholder="비밀번호" autocomplete="current-password">
+      <button type="button" id="pw_toggle_btn" aria-label="비밀번호 보기">보기</button> <!-- 입력칸 안의 보기 버튼 -->
+    </span>
+    <button type="button" id="reg_account">회원가입</button>
+    <button type="button" id="login">로그인</button>
+  </div>
+
+  <!-- U-6-1 사용자 정보·로그아웃: 로그인 후에만 보임 -->
+  <div id="user_box" class="login-inline" {% if not username %}hidden{% endif %}>
+    <span id="user_info">{% if username %}{{ username }} ({% if is_director %}관리자{% else %}작업자{% endif %}){% endif %}</span>
+    <button type="button" id="logout">로그아웃</button>
+  </div>
+</header>
+
+<main class="inspector">
+  <!-- 왼쪽: U-9 업로드, U-5 이미지 목록 -->
+  <section class="col-left">
+    <label for="folder_open" class="btn">이미지 업로드</label>           <!-- U-9 -->
+    <input type="file" id="folder_open" webkitdirectory multiple hidden>
+    <p id="upload_msg" role="status"></p>
+
+    <div class="card list-card">                                         <!-- U-5 -->
+      <h2 class="panel-title">이미지 목록</h2>
+      <ul id="img_list"></ul>
+    </div>
+  </section>
+
+  <!-- 가운데: U-1 업로드된 이미지, U-4 AI 추론 결과 (카드 안에서 가운데) -->
+  <section class="col-center">
+    <div class="card center-card">
+      <div class="img-block">                                           <!-- U-1 -->
+        <h2 class="panel-title">업로드된 이미지</h2>
+        <div class="frame"><img id="main_img" alt=""></div>
+        <p class="cap" id="img_name">왼쪽 목록에서 이미지를 고르세요</p>
+      </div>
+      <div class="img-block">                                           <!-- U-4 -->
+        <h2 class="panel-title">AI 추론 결과</h2>
+        <div class="frame"><canvas id="ai_img"></canvas></div>
+        <p class="cap">박스: 빨강 = 기준 통과, 회색 점선 = 기준 미만</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 오른쪽 검사 카드: U-2 → U-8 → U-7 → U-11 순서 -->
+  <section class="col-right">
+    <div class="card inspect-card">
+      <h2 class="panel-title">AI 검사</h2>
+      <button type="button" id="ai_btn">AI 추론</button>                 <!-- U-2 -->
+
+      <div class="sec">                                                   <!-- U-8 -->
+        <p class="sec-title">판정 결과</p>
+        <p id="result_text" role="status">검사 대기</p>
+      </div>
+
+      <div class="sec">                                                   <!-- U-7 -->
+        <p class="sec-title">클래스별 검출</p>
+        <ul id="class_list"></ul>
+      </div>
+
+      <div class="sec sec-bottom">                                        <!-- U-11: 카드 맨 아래에 붙어서 U-7이 늘어나도 안 겹침 -->
+        <p class="sec-title">종합</p>
+        <p id="class_all">-</p>
+      </div>
+    </div>
+  </section>
+</main>
+{% endblock %}
+
+{% block scripts %} <!-- 사용자 페이지 전용 JS 파일 연결 -->
+<script src="{% static 'kimchi/inspector.js' %}" defer></script>
+{% endblock %}
