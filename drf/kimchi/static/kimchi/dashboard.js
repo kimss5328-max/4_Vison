@@ -36,11 +36,16 @@ function goInspector() {
 }
 
 async function logout() {
-  logoutBtn.disabled = true;
+  logoutBtn.disabled = true;                                  // 두 번 눌러 요청이 겹치지 않게
   try {
-    await fetch("/accounts/logout/", { method: "POST", headers: { "X-CSRFToken": getCsrfToken() } });
+    const res = await fetch("/accounts/logout/", { method: "POST", headers: { "X-CSRFToken": getCsrfToken() } });
+    if (res.ok || res.status === 401) {                       // 401 = 이미 로그인이 풀림 → 결과는 같으니 성공으로 봄
+      window.location.href = "/inspector/";
+      return;
+    }
   } catch (e) {}
-  window.location.href = "/inspector/";
+  logoutBtn.textContent = "로그아웃 실패, 다시 누르기";        // 실패하면 이동하지 않고 다시 누를 수 있게
+  logoutBtn.disabled = false;
 }
 
 userBtn.addEventListener("click", goInspector);
@@ -58,19 +63,39 @@ async function loadStats() {
   const end = new Date();
   const start = new Date();
   start.setDate(end.getDate() - 29);                          // 30일을 받아서 "검사한 날" 최근 7일을 고름
+    let res;
   try {
-    const res = await fetch(`/dashboard/stats/?start=${toYmd(start)}&end=${toYmd(end)}`);
-    const data = await res.json();
-    if (!res.ok) {
-      statsMsg.textContent = data.error.message;
-      return;
-    }
-    lastStats = data;
+    res = await fetch(`/dashboard/stats/?start=${toYmd(start)}&end=${toYmd(end)}`);
+  } catch (e) {                                               // ① 서버에 닿지 못함 (서버 꺼짐, 네트워크)
+    statsMsg.textContent = "서버에 연결하지 못했습니다. 잠시 뒤 새로고침해 주세요";
+    return;                                                   // 이전 숫자·그래프는 지우지 않음
+  }
+
+  if (res.status === 401) {                                   // ② 로그인이 풀림 (10분 무요청) → 바로 사용자 페이지로
+    window.location.href = "/inspector/";
+    return;
+  }
+
+  let data = null;
+  try {
+    data = await res.json();
+  } catch (e) {}                                              // 500 오류 페이지처럼 JSON이 아닌 응답
+
+  if (!res.ok) {                                              // ③ 403·400·500: 서버 문구가 있으면 그대로
+    statsMsg.textContent = data?.error?.message ?? "통계를 불러오지 못했습니다. 잠시 뒤 새로고침해 주세요";
+    return;                                                   // 이전 숫자·그래프는 지우지 않음
+  }
+
+  statsMsg.textContent = "";                                  // 성공이면 안내 문구 지우기
+  lastStats = data;
+  try {
     drawAll();
-  } catch (e) {
-    statsMsg.textContent = "통계를 불러오지 못했습니다";
+  } catch (e) {                                               // ④ 그리는 코드 오류는 연결 오류와 따로 안내
+    console.error(e);
+    statsMsg.textContent = "화면을 그리는 중 오류가 났습니다 (F12 Console 확인)";
   }
 }
+
 
 function drawAll() {
   const data = lastStats;
@@ -101,13 +126,13 @@ function showTodaySummary(t) {
   todayTitle.textContent = `오늘의 검사 현황 · ${t.date}`;
   todaySummary.textContent = "";
   const judged = t.ok_count + t.ng_count;                     // 불량 판정률 분모 = OK + NG
-  const rate = judged === 0 ? "0.0%" : `${((t.ng_count / judged) * 100).toFixed(1)}%`;
+  const rate = judged === 0 ? "N/A" : `${((t.ng_count / judged) * 100).toFixed(1)}%`;   // 분모 0이면 N/A (03 KPI)
   addTile("전체", t.total_count);
   addTile("정상", t.ok_count, "ok");
   addTile("불량", t.ng_count, "ng");
   addTile("판정불가", t.unknown_count);
-  addTile("불량 판정률", rate, "ng");
-  addTile("평균 추론", `${t.avg_inference_ms ?? "-"} ms`);
+  addTile("불량 판정률", rate, judged === 0 ? "" : "ng");      // N/A는 빨간색 안 씀
+  addTile("평균 추론", t.avg_inference_ms == null ? "-" : `${t.avg_inference_ms} ms`);   // 없으면 "-" (0 ms로 오해 방지)
 }
 
 
@@ -126,7 +151,7 @@ function addStatusRow(name, small, badgeText, badgeColor) {
   badge.className = `badge ${badgeColor}`;
   badge.textContent = badgeText;
   row.append(left, badge);
-  opsStatus.appendChild(row);
+  currentGroup.appendChild(row);
 }
 
 let currentGroup = null;                                      // 지금 줄을 넣을 묶음 (AI 서버 / 모델 / 장치)
