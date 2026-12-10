@@ -82,6 +82,17 @@ class UploadedImage(models.Model):
     uploaded_at = models.DateTimeField(auto_now_add=True)             # 업로드 시간
     # device = models.ForeignKey("Device", on_delete=models.PROTECT)   # device_id (FK)  [12/10 Device 삭제]
 
+    def latest_success_event(self):
+        """이 이미지의 마지막 성공 추론 결과 (없으면 None)
+
+        목록의 decision(serializers)과 검사 API의 "이미 검사함" 판단(views)이 같이 쓴다 (S-3)
+        """
+        return (
+            InferenceEvent.objects.filter(job__image=self, job__status="SUCCESS")
+            .order_by("-recorded_at")
+            .first()
+        )
+
 
 # =============================================================================
 # 3. kimchi_aimodel — AI 모델 1개
