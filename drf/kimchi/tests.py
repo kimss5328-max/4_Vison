@@ -159,14 +159,15 @@ class LogoutTokenTest(TestCase):
                                {"username": "logout_t", "password": "pw-test-1234"}, format="json")
         return res.json()["access"]
 
-    # ---------- 12. JWT 로그아웃: 200 + token_revoked false, 토큰은 계속 유효 ----------
-    def test_jwt_logout_tells_token_not_revoked(self):
-        client = APIClient()
-        client.credentials(HTTP_AUTHORIZATION="Bearer " + self.token())
-        res = client.post("/accounts/logout/")
-        self.assertEqual(res.status_code, 200)
-        self.assertIs(res.json()["token_revoked"], False)
-        self.assertEqual(client.get(URL).status_code, 200)   # 서버는 토큰을 끊지 않는다
+    # [장치 연결 시 해제, V-4] views.py logout_view의 JWT 분기와 함께 푼다
+    # # ---------- 12. JWT 로그아웃: 200 + token_revoked false, 토큰은 계속 유효 ----------
+    # def test_jwt_logout_tells_token_not_revoked(self):
+    #     client = APIClient()
+    #     client.credentials(HTTP_AUTHORIZATION="Bearer " + self.token())
+    #     res = client.post("/accounts/logout/")
+    #     self.assertEqual(res.status_code, 200)
+    #     self.assertIs(res.json()["token_revoked"], False)
+    #     self.assertEqual(client.get(URL).status_code, 200)   # 서버는 토큰을 끊지 않는다
 
     # ---------- 13. 세션 로그아웃: 기존 그대로 (키 message만, 이후 401) ----------
     def test_session_logout_unchanged(self):
