@@ -42,7 +42,7 @@ DETECTION_COLUMNS = ["detection_id", "event_id", "class_id", "label", "confidenc
 
 def _ordered(rows, columns):
     """키 순서를 정해진 대로 맞춘다 (값은 그대로). 한 행씩 넘겨준다 (전부 메모리에 올리지 않는다)"""
-    return [{key: row[key] for key in columns} for row in rows]
+    return ({key: row[key] for key in columns} for row in rows)
 
 
 # =============================================================================
@@ -168,7 +168,7 @@ def build_bronze(day, root=BRONZE_ROOT, overwrite=False):
             "name": f"{name}: DB 행 수 = 파일 줄 수",
             "expected": in_db,
             "actual": in_file,
-            "result": "PASS" if in_db == in_file == len(rows) else "FAIL",
+            "result": "PASS" if in_db == in_file == written else "FAIL",
         })
 
     try:
