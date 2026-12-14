@@ -23,6 +23,9 @@ def _call_ai(method, path, **kwargs):
         raise ApiError(503, "AI_SERVER_DOWN", "AI 서버에 연결할 수 없습니다")
     except requests.Timeout:
         raise ApiError(504, "AI_TIMEOUT", f"AI 서버가 {TIMEOUT_SEC}초 안에 응답하지 않았습니다")
+    except requests.RequestException:
+        # 위 두 가지 말고 남는 requests 오류(잘못된 URL 등) — 500 대신 502로 내보낸다
+        raise ApiError(502, "AI_BAD_RESPONSE", "AI 서버 요청에 실패했습니다")
 
     if not res.ok:
         raise ApiError(502, "AI_BAD_RESPONSE", f"AI 서버 오류 응답 (HTTP {res.status_code})")
