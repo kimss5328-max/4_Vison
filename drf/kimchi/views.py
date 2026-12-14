@@ -36,6 +36,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import exceptions, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
+from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework.response import Response
 from rest_framework.views import APIView, exception_handler
 
@@ -410,7 +411,14 @@ def login_view(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def logout_view(request):
-    logout(request._request)
+    logout(request._request)  # 세션이 있으면 지운다 (화면 로그아웃, 기존 그대로)
+
+    # JWT(Bearer)는 서버에 저장하지 않으므로 서버가 끊을 수 없다 → 앱이 토큰을 지워야 한다 (V-4, 12/14)
+    if isinstance(request.successful_authenticator, JWTAuthentication):
+        return Response({
+            "message": "토큰은 서버에서 끊지 않습니다. 앱에서 토큰을 지우면 로그아웃됩니다",
+            "token_revoked": False,
+        })
     return Response({"message": "로그아웃되었습니다"})
 
 

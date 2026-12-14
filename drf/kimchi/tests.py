@@ -147,3 +147,32 @@ class ImageListPaginationTest(TestCase):
         data = self.client.get(URL + "?folder_name=dup").json()
         self.assertEqual(data["count"], 30)
         self.assertEqual({img["original_name"] for img in data["images"]}, {f"dup_{i}.jpg" for i in range(30)})
+
+class LogoutTokenTest(TestCase):
+    """POST /accounts/logout/ — 세션은 끊고, JWT는 앱이 지워야 한다고 알려 준다 (V-4, 12/14)"""
+
+    def setUp(self):
+        User.objects.create_user(username="logout_t", password="pw-test-1234")
+
+    def token(self):
+        res = APIClient().post("/api/accounts/token/",
+                               {"username": "logout_t", "password": "pw-test-1234"}, format="json")
+        return res.json()["access"]
+
+    # ---------- 12. JWT 로그아웃: 200 + token_revoked false, 토큰은 계속 유효 ----------
+    def test_jwt_logout_tells_token_not_revoked(self):
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION="Bearer " + self.token())
+        res = client.post("/accounts/logout/")
+        self.assertEqual(res.status_code, 200)
+        self.assertIs(res.json()["token_revoked"], False)
+        self.assertEqual(client.get(URL).status_code, 200)   # 서버는 토큰을 끊지 않는다
+
+    # ---------- 13. 세션 로그아웃: 기존 그대로 (키 message만, 이후 401) ----------
+    def test_session_logout_unchanged(self):
+        client = APIClient()
+        client.post("/accounts/login/", {"username": "logout_t", "password": "pw-test-1234"}, format="json")
+        res = client.post("/accounts/logout/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), {"message": "로그아웃되었습니다"})
+        self.assertEqual(client.get(URL).status_code, 401)
