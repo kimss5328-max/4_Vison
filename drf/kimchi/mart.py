@@ -39,6 +39,7 @@ DEFECT_COLUMNS = ["date", "class_id", "label", "detect_count"]
 # 1. 집계 — 운영 DB에서 (화면 통계 dashboard_stats가 쓴다. Mart 검증 V8·V9의 기준값이기도 하다)
 #    05 문서 5-6 Lakehouse → Mart 매핑
 # =============================================================================
+#날짜 시각 범위 (시작일, 끝나는 일)
 def kst_range(start, end):
     """KST 날짜 start ~ end를 시각 범위 [start 00:00, end+1 00:00)로"""
     return (
@@ -47,6 +48,8 @@ def kst_range(start, end):
     )
 
 
+#날짜별 통계
+#InferenceEvent = models.py
 def inspection_summary(start, end):
     """daily_inspection_summary: 날짜(KST)별 OK·NG·UNKNOWN 수, 전체 수, 평균 추론 시간"""
     lo, hi = kst_range(start, end)
@@ -55,23 +58,23 @@ def inspection_summary(start, end):
         .annotate(day=TruncDate("recorded_at", tzinfo=KST))
     )
 
-    counts = {}
-    for row in events.values("day", "decision").annotate(n=Count("id")):
-        counts.setdefault(row["day"], {})[row["decision"]] = row["n"]
-
-    avgs = {
-        row["day"]: row["avg"]
+    # 날짜별로 한 번에 센다: 판정별 건수(FILTER) + 평균 추론 시간
+    by_day = {
+        row["day"]: row
         for row in events.values("day").annotate(
-            avg=Avg(Cast(KeyTextTransform("inference", "job__durations_ms"), FloatField()))
+            ok=Count("id", filter=Q(decision="OK")),
+            ng=Count("id", filter=Q(decision="NG")),
+            unknown=Count("id", filter=Q(decision="UNKNOWN")),
+            avg=Avg(Cast(KeyTextTransform("inference", "job__durations_ms"), FloatField())),
         )
     }
 
     rows = []
     day = start
     while day <= end:  # 데이터가 없는 날은 0으로 채운다
-        c = counts.get(day, {})
-        ok, ng, unknown = c.get("OK", 0), c.get("NG", 0), c.get("UNKNOWN", 0)
-        avg = avgs.get(day)
+        c = by_day.get(day, {})
+        ok, ng, unknown = c.get("ok", 0), c.get("ng", 0), c.get("unknown", 0)
+        avg = c.get("avg")
         rows.append({
             "date": day.isoformat(),
             "ok_count": ok,
@@ -83,7 +86,7 @@ def inspection_summary(start, end):
         day += timedelta(days=1)
     return rows
 
-
+#DetectionResult = models.py에서 가져옴
 def defect_summary(start, end):
     """daily_defect_summary: 날짜(KST) + 클래스별 is_valid=True 검출 수"""
     lo, hi = kst_range(start, end)
@@ -114,13 +117,14 @@ def _days(start, end):
         yield day
         day += timedelta(days=1)
 
-
+#파일을 읽어 행을 모으기만 함
 def read_silver(start, end, root=None):
     """기간 안 날짜별 Silver를 읽는다. (결과 행들, 검출 행들, Silver가 없는 날짜들)
 
     Silver가 없거나 검증에 실패한 날은 건너뛴다. 그날은 Mart에 0으로 들어가고,
     없는 날짜 목록은 실행 기록(summary.missing_silver_days)에 남는다 (12/10 결정).
     """
+    #MANIFEST_NAME = bronze.py에서 가져옴
     from .silver import MANIFEST_NAME, SILVER_ROOT      # silver.py가 이 파일의 KST를 쓰므로 여기서 불러온다
 
     root = Path(root) if root is not None else SILVER_ROOT
@@ -139,7 +143,7 @@ def read_silver(start, end, root=None):
         detections += pq.read_table(day_dir / "silver_detections.parquet").to_pylist()
     return events, detections, missing
 
-
+#추론 시간 평균 구하기
 def silver_inspection_summary(start, end, events):
     """daily_inspection_summary: inspection_summary와 같은 모양. Silver의 date_kst로 센다"""
     counts, times = {}, {}
@@ -165,7 +169,7 @@ def silver_inspection_summary(start, end, events):
         })
     return rows
 
-
+#각 이물 검출 통계
 def silver_defect_summary(detections):
     """daily_defect_summary: defect_summary와 같은 모양. is_valid=True만 센다"""
     counts = {}
@@ -188,21 +192,21 @@ def _check(check_id, name, expected, actual, skip_reason=None):
     return {"id": check_id, "name": name, "expected": expected, "actual": actual,
             "result": "PASS" if expected == actual else "FAIL"}
 
-
-def _count_differences(start, end, inspection_df, defect_df):
+#날짜별 통계 확인 코드
+def _count_differences(db_inspection, db_defect, inspection_df, defect_df):
     """화면 통계(운영 DB)와 Mart(Silver)의 건수가 다른 행 수"""
     keys = ["date", "ok_count", "ng_count", "unknown_count", "total_count"]
-    from_db = {tuple(r[k] for k in keys) for r in inspection_summary(start, end)}
+    from_db = {tuple(r[k] for k in keys) for r in db_inspection}
     from_silver = {tuple(r[k] for k in keys) for r in inspection_df[keys].to_dict("records")}
-    defect_db = {(r["date"], r["class_id"], r["label"], r["detect_count"]) for r in defect_summary(start, end)}
+    defect_db = {(r["date"], r["class_id"], r["label"], r["detect_count"]) for r in db_defect}
     defect_silver = {(r["date"], int(r["class_id"]), r["label"], int(r["detect_count"]))
                      for r in defect_df.to_dict("records")}
     return len(from_db ^ from_silver) // 2 + len(defect_db ^ defect_silver)
 
-
-def _avg_differences(start, end, inspection_df):
+#날짜별 평균
+def _avg_differences(db_inspection, inspection_df):
     """평균 추론 시간이 0.1ms 넘게 다른 날짜 수 (한쪽만 비어 있어도 다른 것으로 센다)"""
-    from_db = {r["date"]: r["avg_inference_ms"] for r in inspection_summary(start, end)}
+    from_db = {r["date"]: r["avg_inference_ms"] for r in db_inspection}
     different = 0
     for r in inspection_df.to_dict("records"):
         a, b = from_db.get(r["date"]), r["avg_inference_ms"]
@@ -211,7 +215,7 @@ def _avg_differences(start, end, inspection_df):
             different += 1
     return different
 
-
+#
 def verify(start, end, inspection_df, defect_df, inspection_file, defect_file, silver_rows):
     lo, hi = kst_range(start, end)
     source_count = InferenceEvent.objects.filter(recorded_at__gte=lo, recorded_at__lt=hi).count()
@@ -225,6 +229,9 @@ def verify(start, end, inspection_df, defect_df, inspection_file, defect_file, s
     event_with_bad_job = InferenceEvent.objects.filter(~Q(job__status="SUCCESS")).count()
     file_total = int(pd.read_parquet(inspection_file)["total_count"].sum())
     file_detect = int(pd.read_parquet(defect_file)["detect_count"].sum()) if len(defect_df) else 0
+    # 운영 DB 집계는 한 번만 구해서 V8·V9가 같이 쓴다 (화면 통계와 같은 함수)      
+    db_inspection = inspection_summary(start, end)                                 
+    db_defect = defect_summary(start, end)                                          
 
     checks = [
         _check("V1", "운영 DB 결과 건수 = Mart total_count 합계",
@@ -236,12 +243,14 @@ def verify(start, end, inspection_df, defect_df, inspection_file, defect_file, s
         _check("V5", "날짜 행 수 = 기간 일수 (빈 날 0으로 채움)", days, len(inspection_df)),
         _check("V6", "SUCCESS인데 결과 없는 Job + SUCCESS 아닌데 결과 있는 Job", 0,
                success_without_event + event_with_bad_job),
-        _check("V7", "저장한 Parquet를 다시 읽은 합계 = 집계 합계",
-               [int(inspection_df["total_count"].sum()), valid_count], [file_total, file_detect]),
+                _check("V7", "저장한 Parquet를 다시 읽은 합계 = 집계 합계",
+               [int(inspection_df["total_count"].sum()),
+                int(defect_df["detect_count"].sum()) if len(defect_df) else 0],
+               [file_total, file_detect]),
         _check("V8", "운영 DB로 센 값 = Silver로 센 값 (날짜별 판정 수, 클래스별 검출 수가 다른 행 수)",
-               0, _count_differences(start, end, inspection_df, defect_df)),
+               0, _count_differences(db_inspection, db_defect, inspection_df, defect_df)),   
         _check("V9", "운영 DB 평균 추론 시간 = Silver 평균 추론 시간 (0.1ms 넘게 다른 날짜 수)",
-               0, _avg_differences(start, end, inspection_df)),
+               0, _avg_differences(db_inspection, inspection_df)),                            
     ]
     passed = all(c["result"] != "FAIL" for c in checks)
     return source_count, checks, passed
