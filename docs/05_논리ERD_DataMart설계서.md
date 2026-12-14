@@ -6,7 +6,7 @@
 
 ```mermaid
 erDiagram
-    DEVICE ||--o{ UPLOADED_IMAGE : uploads
+    %% [12/10 Device 삭제] DEVICE ||--o{ UPLOADED_IMAGE : uploads
     USER ||--o{ UPLOADED_IMAGE : uploads
     USER ||--o{ INSPECTION_JOB : requests
     UPLOADED_IMAGE ||--o{ INSPECTION_JOB : "inspected by"
@@ -21,15 +21,10 @@ erDiagram
         bool is_director
         datetime date_joined
     }
-    DEVICE {
-        int device_id PK
-        string device_code UK
-        string device_type
-    }
+    %% [12/10 Device 삭제] DEVICE { device_id PK, device_code UK, device_type }
     UPLOADED_IMAGE {
         int image_id PK
         int user_id FK
-        int device_id FK
         string folder_name
         string original_name
         string file_path
@@ -79,7 +74,8 @@ erDiagram
 
 - PK: 기본키 / FK: 외래키 / UK: 고유값
 - NULL 허용 컬럼은 `durations_ms` 하나뿐이다. 나머지는 모두 필수다.
-- DEVICE는 UPLOADED_IMAGE와 1:N으로 연결된다. 이미지마다 어떤 장치가 찍었는지 `device_id`로 기록한다 (5-2). Step 4 개념 ERD에서는 독립 테이블이었으나 2026-12-07 연결을 추가했다.
+- ~~DEVICE는 UPLOADED_IMAGE와 1:N으로 연결된다 (2026-12-07)~~ → **12/10 DEVICE 삭제**, UPLOADED_IMAGE의 `device_id`도 삭제 (migration 0010). ERD에는 `%%` 주석으로만 남겼다.
+- 삭제 규칙 (12/10): USER·UPLOADED_IMAGE·AI_MODEL은 검사 기록이 있으면 지울 수 없다(PROTECT). INSPECTION_JOB → INFERENCE_EVENT → DETECTION_RESULT는 한 세트라 같이 지워진다(CASCADE).
 - MART_SNAPSHOT도 연결선이 없는 독립 테이블이다. Mart를 만들 때마다 실행 기록과 검증 결과를 1줄 남긴다 (5-4, Step 7 7-2).
 
 ## 5-2. 테이블 관계
@@ -92,7 +88,7 @@ erDiagram
 | InspectionJob → InferenceEvent   | 1:0..1 | 요청이 성공하면 결과 1건, FAILED면 결과 없음. `job_id` UNIQUE로 1건 넘지 않게 막음 |
 | AIModel → InferenceEvent         | 1:N    | 한 모델로 여러 번 추론한다                                             |
 | InferenceEvent → DetectionResult | 1:N    | 검사 결과 1건에 이물이 0~N개 검출된다                                     |
-| Device → UploadedImage           | 1:N    | 어떤 장치가 이미지를 찍었는지 확인한다.                                      |
+| ~~Device → UploadedImage~~       | ~~1:N~~ | 12/10 Device 삭제                                              |
 
 ## 5-3. Lakehouse 구성 (원본·정제 적재 계층)
 
@@ -104,16 +100,16 @@ erDiagram
 | 핵심 엔티티 | `UploadedImage`, `InspectionJob`, `InferenceEvent`, `DetectionResult` (Bronze 파일 4개)                                             |
 | 기준 시간대 | 저장은 UTC(`TIMESTAMPTZ`), Mart 집계 시 한국시간(`KST`, `Asia/Seoul`)으로 변환                                 |
 | 저장 형식  | Parquet + JSON (교과 13 방식), 위치 `drf/lake/` (GitHub에 올리지 않음)                                       |
-| 현재 상태  | ✅ **Bronze·Silver 구현** (12/10, 김성섭, `feature/drf-setup` df0ea9b). Bronze = 운영 DB 하루치를 그대로 JSONL로(`build_bronze`), Silver = Bronze를 정리해 Parquet로(`build_silver`). **Mart는 아직 운영 DB를 바로 읽는다** (Silver를 읽게 바꿀지는 팀 결정, 07 7-2·7-5) |
+| 현재 상태  | ✅ **Bronze·Silver 구현** (12/10, 김성섭, `feature/drf-setup` df0ea9b). Bronze = 운영 DB 하루치를 그대로 JSONL로(`build_bronze`, 파일 4개), Silver = Bronze를 정리해 Parquet로(`build_silver`, 파일 2개, 검증 S1~S5). ✅ **12/10부터 Mart는 Silver를 읽는다** (55cd50c). 실행 순서 `build_bronze` → `build_silver` → `build_mart`. 12/14 큰 데이터에서도 메모리를 덜 쓰게 Bronze 쓰기·Silver 검증을 고쳤다 (결과 같음) |
 | 후속 연결  | Lakehouse 데이터를 일자(KST)·클래스 단위로 집계하여 5-4 Data Mart(2종)에 적재                                        |
 
 ## 5-4. Data Mart 설계서 (집계·조회 계층)
 
 공통 생성 방식
 
-- 화면: 관리자 통계 API(`dashboard_stats`)가 요청할 때마다 집계한다 (저장 안 함).
-- 파일: `python manage.py build_mart [--start --end]`(기본 최근 7일)로 집계해 `drf/lake/mart/<YYYYMMDD_HHMMSS>/`에 저장하고, 실행 기록을 `MartSnapshot`에 남긴다.
-- 두 방식 모두 같은 집계 함수(`kimchi/mart.py`)를 쓰므로 화면 숫자 = Mart 파일 숫자다.
+- 화면: 관리자 통계 API(`dashboard_stats`)가 요청할 때마다 **운영 DB**에서 집계한다 (저장 안 함).
+- 파일: `python manage.py build_mart [--start --end]`(기본 최근 7일, 최대 366일 — 12/14)로 **Silver Parquet**를 읽어 집계해 `drf/lake/mart/<YYYYMMDD_HHMMSS>/`에 저장하고, 실행 기록을 `MartSnapshot`에 남긴다 (12/10 운영 DB → Silver). Silver가 없는 날짜는 0으로 채우고 `summary.missing_silver_days`에 남긴다.
+- 두 경로의 숫자가 같은지는 검증 **V8**(날짜별 판정 수·클래스별 검출 수)·**V9**(평균 추론 시간)가 확인한다 → 화면 숫자 = Mart 파일 숫자 (12/10, Step 7 7-2).
 
 ### 1) `daily_inspection_summary` — 날짜별 제품 검사 현황
 
@@ -130,7 +126,7 @@ erDiagram
 |생성 방식|관리자 통계 API 요청 시 집계 + `build_mart` 명령으로 파일 저장|
 |저장 형식|`daily_inspection_summary.parquet` + `.json`|
 |사용 화면|A-4, A-5|
-|검증 기준|같은 기간의 `InferenceEvent` 건수 = `total_count` 합계 (Step 7 V1)|
+|검증 기준|같은 기간의 `InferenceEvent` 건수 = `total_count` 합계 (Step 7 V1), 운영 DB 건수 = Silver 건수 (V2, 12/10 활성), 운영 DB로 센 값 = Silver로 센 값 (V8·V9, 12/10)|
 
 ### 2) `daily_defect_summary` — 날짜 + 불량 유형별 검출 현황
 
@@ -145,7 +141,7 @@ erDiagram
 |생성 방식|관리자 통계 API 요청 시 집계 + `build_mart` 명령으로 파일 저장|
 |저장 형식|`daily_defect_summary.parquet` + `.json`|
 |사용 화면|A-6|
-|검증 기준|같은 기간의 `is_valid = True`인 `DetectionResult` 건수 = `detect_count` 합계 (Step 7 V3)|
+|검증 기준|같은 기간의 `is_valid = True`인 `DetectionResult` 건수 = `detect_count` 합계 (Step 7 V3), 클래스별 검출 수 운영 DB = Silver (V8, 12/10)|
 
 ## 5-5. Mart 컬럼 명세
 
@@ -172,6 +168,8 @@ erDiagram
 |detect_count|기준 통과 검출 수 (KPI-07)|int|
 
 ## 5-6. Lakehouse → Mart 매핑 (Source-to-Target)
+
+12/10부터 Mart 원본은 Silver 파일 2개다: 결과 = `silver_inspection_events.parquet`, 검출 = `silver_detections.parquet` (`lake/silver/<날짜>/`). 날짜는 Silver가 미리 만든 `date_kst`를 쓴다. 아래 표의 원본 이름은 Silver가 가져온 운영 DB 컬럼 기준이다.
 
 ### `daily_inspection_summary`
 
@@ -210,3 +208,5 @@ erDiagram
 | 5 | 5-1 INFERENCE_EVENT | 두 줄로 적힌 `model_id FK`를 한 줄로 정리 | 중복 표기 | 2026-12-07 | 김성섭 |
 | 6 | 5-1 설명 | "DEVICE는 연결선이 없는 독립 테이블" → "UPLOADED_IMAGE와 1:N으로 연결" | Device ↔ UploadedImage 연결 추가에 맞춤 | 2026-12-07 | 김성섭 |
 | 7 | 5-3 Lakehouse 구성 | 현재 상태 "Bronze·Silver 보류" → 구현됨(`build_bronze`·`build_silver`), Mart는 아직 운영 DB를 읽는다고 명시. 핵심 엔티티에 `UploadedImage` 추가 | 12/10 `feature/drf-setup` df0ea9b (김성섭) 반영 | 2026-12-10 | 권지현 |
+| 8 | 5-1 논리 ERD, 5-2 | DEVICE 엔티티·`device_id`·관계선을 `%%` 주석·취소선으로, 삭제 규칙(PROTECT·CASCADE) 설명 추가 | 12/10 Device 삭제·PROTECT (2e0838f, migration 0010) | 2026-12-14 | 권지현 |
+| 9 | 5-3, 5-4, 5-6 | Mart가 Silver를 읽음, 실행 순서, V2 활성·V8·V9 검증, `missing_silver_days`, `build_mart` 최대 366일, Silver 파일 이름·`date_kst` | 12/10 코드 (55cd50c, 김성섭) + 12/14 (e6e5cea 366일, 7cdf03f·93d431b·2267a87 성능) | 2026-12-14 | 권지현 |

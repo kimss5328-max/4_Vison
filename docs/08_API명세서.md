@@ -1,4 +1,4 @@
-# API 명세서 — 김치 이물 검사 (v0.7)
+# API 명세서 — 김치 이물 검사 (v0.8)
 
 > **검수 요청**: 각 절을 읽고 맨 아래 "검수 체크리스트"에 ✅나 의견을 적어 주세요. (제안)이라고 표시된 이름과 경로는 확정 전입니다.
 > 표시: ✅ 결정·구현 / 🟡 제안(확정 전) / [보류] / [미정] / [확인 필요] / ⚠ 주의
@@ -7,10 +7,10 @@
   - `00_UI기능_함수_경로_설계서.md`: UI 요소 이름, 기능별 동작 흐름
   - `01_요구사항정의서_화면설계서.md`: REQ ID, 화면 번호 U-1~11·U-6-1, A-1~8
   - `02_데이터정의서.md`: 모델·컬럼, 클래스표(`dataset.yaml`)
-  - `05_논리ERD_DataMart설계서.md`: Mart 2종 / `07_DB설계기준선.md` v1.5 (Bronze·Silver 구현)
+  - `05_논리ERD_DataMart설계서.md`: Mart 2종 / `07_DB설계기준선.md` v1.6 (12/14, Device 삭제·Mart가 Silver 읽기)
   - `06_실행검증및연결도.md`: 실행 검증 결과, 기능별 파이프라인 (12/9)
   - `api_spec_values_20261207.md` (12/8 갱신, **김주한·이동윤 협의**): 인증·API 결정 값
-  - 코드: `feature/drf-setup` df0ea9b (12/10, 화면·ai_service 병합 뒤). 예전 기준: `feature/drf-setup`(6233053), `feature/ai-service`(f366b86)
+  - 코드: `feature/drf-setup` da22e7e (12/14, AI 서버 F-1·F-2, 502 감싸기까지) + U-5 페이지 이동 화면(12/14 권지현). 예전 기준: df0ea9b(12/10), 6233053, `feature/ai-service` f366b86
 - 작성 순서 (12/4 수업): ① 화면 기능 개수 세기 → ② 함수 = 엔드포인트 = path, 한글 설명 → ③ 클래스 묶기 → ④ 모델·Serializer 필드 → ⑤ 요청·응답 JSON과 상태 코드
 - 시간: DB에는 UTC(`TIMESTAMPTZ`)로 저장하고, 응답과 Mart 집계는 한국시간(Asia/Seoul)으로 바꾼다. 예: `2026-12-04T10:15:30+09:00`
 - 추론 실패(`feedback`, `fal_btn`, U-3) 기능은 삭제했다.
@@ -37,10 +37,10 @@
 
 | 항목 | 결정 내용 |
 | --- | --- |
-| 인증 방식 | ✅ **A안** — 화면은 **세션**, API·Jetson(장치)은 **JWT**. 둘 다 허용 |
+| 인증 방식 | ✅ **A안** — 화면은 **세션**, API·Jetson(장치)은 **JWT**. 둘 다 허용. 장치는 지금 쓰지 않음 (12/10 Device 삭제), JWT는 API·Postman 확인용으로 남김 |
 | 로그인 유지 시간 | ✅ **마지막 요청 후 10분 동안 요청이 없으면 로그아웃** (요청마다 연장)<br>세션: `SESSION_COOKIE_AGE=600`, `SESSION_SAVE_EVERY_REQUEST=True`<br>JWT: access 5분, refresh 10분, `ROTATE_REFRESH_TOKENS=True` (access 만료 401 → 재발급, 10분 무요청이면 refresh도 만료 → 다시 로그인) |
 | JWT 토큰 주소 | ✅ **accounts 앱 신설** — `POST /api/accounts/token/`(발급), `POST /api/accounts/token/refresh/`(재발급) 2개만. User는 `kimchi.User` 그대로, 회원가입·세션 로그인·권한은 kimchi 기존 코드 |
-| JWT 로그아웃 | ✅ 클라이언트가 토큰을 지우기만 함 (서버 API·blacklist 없음, 테이블 8개 유지) |
+| JWT 로그아웃 | ✅ 클라이언트가 토큰을 지우기만 함 (서버 API·blacklist 없음). JWT로 API-07을 부를 때 "토큰은 서버에서 끊지 않는다"고 알려 주는 응답(V-4)은 **[보류] 12/14** — 장치를 쓰지 않아 코드에 주석으로만 둠 (이동윤) |
 | 토큰 발급 응답 | ✅ 세션 로그인과 맞춤 — 200 `{access, refresh, username, is_director}`. `is_director`는 **본문에만**, 토큰 안(claim)에는 넣지 않음 (권한 변경이 바로 반영되도록 DB 조회) / 재발급 응답은 `{access, refresh}` |
 | 토큰 오류 | ✅ 토큰 없음·만료·변조는 공통 오류 **401 `LOGIN_REQUIRED`** |
 | 로그인 실패 | ✅ **401 `LOGIN_FAILED`** "아이디 또는 비밀번호가 틀렸습니다" 하나로 통일. 아이디 없음과 비밀번호 틀림을 나누지 않음 (계정 존재 여부 노출 방지). 세션·JWT 공통 |
@@ -54,7 +54,11 @@
 | 판정 기준 (threshold) | ✅ **병해·갈변(class 5) 0.20 / 나머지 0.50**, UNKNOWN = 신뢰도 0.10 이상 ~ 기준값 미만만 있을 때. 기준값은 `.env`로 바꿀 수 있게 (12/9 합의, 실험이 계속 중이라 값은 바뀔 수 있음) — 근거 아래 "서비스 모델" |
 | 서비스 모델 | ✅ **`kimchi_yolo_v4_1s`** (12/9, 김도은 실험). v4.1 평가셋(옛 평가셋에서 빠진 병해 53개를 2명이 확인해 채움, 병해 82 → 135)에서 v4_1s 병해 F1 **.594** > v4_1 .500 > 예전 final_best .294. 기존 평가셋(해시 228f10abb324)은 유지 |
 | AI timeout | ✅ **5초 유지** — 12/8 v4_1 추론 GPU 13.0~13.2ms, 클라우드 CPU 465~749ms (김주한). Jetson은 장비 없어 측정 못 함 |
-| 장치 (업로드) | ✅ 코드 반영 (07 DB 기준선 v1.4) — 이미지는 작업자 PC에 고정된 `device_code`(`.env`의 `DEVICE_CODE`, 기본 `PC-01`)로 장치를 찾아 저장. 화면에서 고르지 않음. 등록 안 된 코드면 400 `DEVICE_NOT_REGISTERED` (오류 코드는 임시, 07 7-4 결정 대기) |
+| ~~장치 (업로드)~~ | ~~PC 고정 `DEVICE_CODE`로 장치를 찾아 저장, 없으면 400 `DEVICE_NOT_REGISTERED`~~ → **12/10 Device 표 삭제** (이미지는 PC에서 받는 것으로 설계, migration 0010). 업로드는 장치 없이 저장 |
+| 삭제 규칙 | ✅ 12/10 — 사용자·이미지·AI 모델은 **PROTECT**(검사 기록이 있으면 삭제 불가), 검사 요청 → 결과 → 검출 이물은 **CASCADE**(한 세트로 같이 삭제) (migration 0010) |
+| 예전 모델 | ✅ 12/10 — `kimchi_yolo_v1`은 지우지 않고 **INACTIVE** (migration 0011). ACTIVE는 서비스 모델 하나만 |
+| 이미지 목록 페이지 | ✅ 12/10 API (`?page=`, 20장씩, 이동윤) / 12/14 화면 U-5 이전·다음 (권지현) |
+| 오류 메시지 언어 | ✅ 12/10 `LANGUAGE_CODE = 'ko-kr'` — 입력 검수 오류가 한국어로 나옴 |
 
 ---
 
@@ -69,7 +73,9 @@
 | — | 페이지 열기 | ✅ | `inspector` | HTML 화면을 받아 온다 |
 | U-9 | `folder_open` (제안, 이미지 업로드) | ✅ | `upload_images` | 경로 폴더의 이미지를 서버에 저장한다 (폴더 열기 + 자동 저장) |
 | U-1 | `main_img` | ❌ | — | 폴더 첫 이미지 또는 목록에서 고른 이미지를 표시만 한다 |
-| U-5 | `img_list` (페이지 열 때) | ✅ | `image_list` | 저장된 목록을 DB에서 조회한다 |
+| U-5 | `img_list` (페이지 열 때) | ✅ | `image_list` | 저장된 목록을 DB에서 조회한다 (12/14부터 `?page=`로 20장씩) |
+| U-5 | `page_prev`, `page_next` (12/14) | ✅ | (`image_list` 재사용) | 다른 페이지 목록을 DB에서 조회한다. 함수는 이미 있으므로 새로 세지 않는다 |
+| U-5 | `img_count`, `page_info` (12/14) | ❌ | — | 응답의 `count`, `page`·`total_pages`를 표시만 한다 |
 | U-5 | `img_list` 항목 선택 | ❌ (검사한 이미지면 `inspect` 재사용) | — | 고른 이미지를 표시한다. 검사한 이미지면 `inspect`를 다시 불러 저장된 결과(200)를 표시 (12/9). 새 함수는 없다 |
 | U-2 | `ai_btn` | ✅ | `inspect` | 추론하고 결과를 DB에 저장한다 |
 | U-4 | `ai_img` | ❌ | — | `inspect` 응답으로 박스를 그리기만 한다 |
@@ -121,19 +127,19 @@
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | API-01 | — | ✅ | `inspector` | 사용자 페이지 HTML을 보여준다 | `/inspector/` | GET | 누구나 | REQ-AUTH-04 |
 | API-02 | F-006 (제안) | ✅ | `upload_images` | 선택한 경로 폴더의 이미지를 저장하고 목록을 돌려준다 | `/inspector/images/` | POST | 로그인 | REQ-IMG-01 |
-| API-03 | F-004 | ✅ | `image_list` | 로그인한 사용자가 올린 이미지 목록과 추론 여부를 돌려준다 | `/inspector/images/` | GET | 로그인 | REQ-IMG-02 |
+| API-03 | F-004 | ✅ | `image_list` | 로그인한 사용자가 올린 이미지 목록과 추론 여부를 돌려준다. `?page=`가 있으면 20장씩 (12/10) | `/inspector/images/` | GET | 로그인 | REQ-IMG-02 |
 | API-04 | F-003 | ✅ | `inspect` | 이미지를 추론하고 결과를 저장해 돌려준다. 이미 추론한 이미지면 저장된 결과를 돌려준다 | `/inspector/inspect/` | POST | 로그인 | REQ-INS-01~04, REQ-CLS-01 |
 | API-05 | F-001 | ✅ | `signup` | 아이디 중복을 확인하고 작업자로 저장한다 | `/accounts/signup/` | POST | 누구나 | REQ-AUTH-01 |
 | API-06 | F-002 | ✅ | `login_view` | 아이디·비밀번호가 맞으면 세션으로 로그인한다 (화면용) | `/accounts/login/` | POST | 누구나 | REQ-AUTH-02 |
 | API-07 | F-007 (제안) | ✅ | `logout_view` | 세션 로그아웃한다 (U-6-1, A-8) | `/accounts/logout/` | POST | 로그인 | REQ-AUTH-03 |
 | API-08 | — | ✅ | `dashboard` | 관리자에게만 관리자 페이지 HTML을 보여준다 | `/dashboard/` | GET | 관리자 | REQ-AUTH-04, REQ-DASH-01 |
-| API-09 | F-005 | ✅ | `dashboard_stats` | 오늘 현황, 날짜별, 불량 유형별 통계와 모델·장치 현황을 돌려준다 | `/dashboard/stats/` | GET | 관리자 | REQ-DASH-02~05 |
+| API-09 | F-005 | ✅ | `dashboard_stats` | 오늘 현황, 날짜별, 불량 유형별 통계와 모델·AI 서버 현황을 돌려준다 (장치는 12/10 삭제) | `/dashboard/stats/` | GET | 관리자 | REQ-DASH-02~05 |
 | API-10 | — | ✅ | `health` | AI 서버 연결을 확인한다 (Postman 확인용) | `/api/ai/health/` | GET | **로그인** | — |
 | API-11 | — | ✅ | `predict` | 이미지 1장을 AI 서버로 보내 결과를 그대로 돌려준다 (DB 저장 없음, Postman 확인용) | `/api/ai/predict/` | POST | **로그인** | — |
-| API-12 | F-002 (API·장치용) | ⬜ | `token` | 아이디·비밀번호가 맞으면 JWT(access·refresh)와 아이디·권한을 돌려준다 | `/api/accounts/token/` | POST | 누구나 | REQ-AUTH-02 |
-| API-13 | F-002 (API·장치용) | ⬜ | `token_refresh` | refresh로 새 access·refresh를 돌려준다 | `/api/accounts/token/refresh/` | POST | 누구나 (refresh 필요) | REQ-AUTH-02 |
+| API-12 | F-002 (API·장치용) | ✅ | `token` | 아이디·비밀번호가 맞으면 JWT(access·refresh)와 아이디·권한을 돌려준다 | `/api/accounts/token/` | POST | 누구나 | REQ-AUTH-02 |
+| API-13 | F-002 (API·장치용) | ✅ | `token_refresh` | refresh로 새 access·refresh를 돌려준다 | `/api/accounts/token/refresh/` | POST | 누구나 (refresh 필요) | REQ-AUTH-02 |
 
-- ✅ 구현됨 (`feature/drf-setup`) / ⬜ 구현 예정 (이동윤, 12/8)
+- ✅ 구현됨 (`feature/drf-setup`). API-12·13은 12/8 구현(`accounts` 앱, 061a9e7)
 - ✅ API-10·11의 로그인 권한(`IsAuthenticated`)은 코드(`ai_gateway/views.py` `AIHealthView`·`AIPredictView`)에 반영됐다 (12/10 확인, `feature/drf-setup` df0ea9b).
 - HTML을 돌려주는 함수는 API-01·API-08 2개, 나머지는 모두 JSON을 돌려준다.
 
@@ -141,7 +147,7 @@
 
 | API ID | 상태 | 함수 | 한글 설명 | URL | 메서드 | 호출하는 곳 |
 | --- | --- | --- | --- | --- | --- | --- |
-| AI-01 | ✅ 실제 YOLO (가중치 없으면 더미) | `predict` | 이미지 1장을 YOLO로 추론해 검출 결과를 돌려준다 | `/predict` | POST | `ai_gateway.services` |
+| AI-01 | ✅ 실제 YOLO (`KIMCHI_MODEL_PATH`가 없으면 더미, 12/14) | `predict` | 이미지 1장을 YOLO로 추론해 검출 결과를 돌려준다 | `/predict` | POST | `ai_gateway.services` |
 | AI-02 | ✅ | `health` | 서버와 모델이 준비됐는지, 실제 모델인지 더미인지 돌려준다 | `/health` | GET | `ai_gateway.services`, 관리자 통계(A-7) |
 
 브라우저는 FastAPI를 직접 부르지 않는다. 항상 Django를 거친다.
@@ -186,14 +192,14 @@ path("inspector/images/", ImageView.as_view()),
 | API ID | 함수 | 모델 | 입력 Serializer | 출력 Serializer |
 | --- | --- | --- | --- | --- |
 | API-01 | `inspector` | 없음 | 없음 | 없음 (HTML) |
-| API-02 | `upload_images` | UploadedImage (+ Device ✅ `DEVICE_CODE`) | 없음 (파일은 views에서 확인) | `UploadedImageSerializer` |
+| API-02 | `upload_images` | UploadedImage (~~+ Device~~ 12/10 삭제) | 없음 (파일은 views에서 확인) | `UploadedImageSerializer` |
 | API-03 | `image_list` | UploadedImage, InferenceEvent(판정만) | 없음 | `UploadedImageSerializer` |
 | API-04 | `inspect` | UploadedImage, InspectionJob, InferenceEvent, DetectionResult, AIModel | `InspectRequestSerializer` | `InferenceEventSerializer` (+ `DetectionResultSerializer`) |
 | API-05 | `signup` | User | `SignupSerializer` | 없음 (dict) |
 | API-06 | `login_view` | User | `LoginSerializer` | 없음 (dict) |
 | API-07 | `logout_view` | 없음 | 없음 | 없음 |
 | API-08 | `dashboard` | 없음 | 없음 | 없음 (HTML) |
-| API-09 | `dashboard_stats` | InferenceEvent, DetectionResult, InspectionJob, AIModel, Device | 없음 (날짜는 views에서 확인) | `AIModelSerializer`, `DeviceSerializer` |
+| API-09 | `dashboard_stats` | InferenceEvent, DetectionResult, InspectionJob, AIModel (~~Device~~ 12/10 삭제) | 없음 (날짜는 views에서 확인) | `AIModelSerializer` (~~`DeviceSerializer`~~ 12/10 삭제) |
 | API-12 | `token` | User | 토큰 발급 Serializer (simplejwt 상속, 클래스명 이동윤 확정) | 없음 (dict) |
 | API-13 | `token_refresh` | 없음 | simplejwt 기본 | 없음 (dict) |
 
@@ -201,15 +207,15 @@ path("inspector/images/", ImageView.as_view()),
 
 | Serializer | 모델 | fields | 비고 |
 | --- | --- | --- | --- |
-| `UploadedImageSerializer` | UploadedImage | `id`, `folder_name`, `original_name`, `file_path`, `uploaded_at`, `decision` | `decision`은 모델 컬럼이 아니다. 연결된 InferenceEvent의 판정을 `SerializerMethodField`로 가져오고, 없으면 null |
+| `UploadedImageSerializer` | UploadedImage | `id`, `folder_name`, `original_name`, `file_path`, `uploaded_at`, `decision` | `decision`은 모델 컬럼이 아니다. 마지막 성공 추론의 판정을 `SerializerMethodField`로 가져오고, 없으면 null. 조회는 `UploadedImage.latest_success_event()` 한 곳에서 (12/10 S-3, API-04 3번과 같은 함수) |
 | `InspectRequestSerializer` | (모델 없음) | `image_id`, `request_id` (선택) | 입력 검수용 |
 | `DetectionResultSerializer` | DetectionResult | `class_id`, `label`, `confidence`, `box`, `is_valid` | |
 | `InferenceEventSerializer` | InferenceEvent | `event_id`, `decision`, `threshold`, `recorded_at`, `detections` | `detections` = `DetectionResultSerializer(many=True)` |
-| `SignupSerializer` | (User 저장용) | `username`, `password` | `username` 최대 150자, `password`는 `write_only`. ⚠ 비밀번호 규칙(`validate_password`)을 부르지 않아 `1`도 가입됨 [확인 필요] |
-| `LoginSerializer` | (모델 없음) | `username`, `password` | 입력 검수용, `password`는 `write_only` |
+| `SignupSerializer` | (User 저장용) | `username`, `password` | 12/10부터 `LoginSerializer`를 상속 (필드 같음). `username` 최대 150자, `password` 최대 255자(DB와 같게, 12/10)·`write_only`. ⚠ 비밀번호 규칙(`validate_password`)을 부르지 않아 `1`도 가입됨 [미정] |
+| `LoginSerializer` | (모델 없음) | `username`, `password` | 입력 검수용, `password`는 `write_only`·최대 255자 (12/10) |
 | 토큰 발급 Serializer | (User) | 입력 `username`, `password` / 응답 `access`, `refresh`, `username`, `is_director` | `is_director`는 응답 본문에만 넣고 토큰 claim에는 넣지 않음 |
 | `AIModelSerializer` | AIModel | `model_key`, `version`, `status` | |
-| `DeviceSerializer` | Device | `device_code`, `device_type` (+ `device_status` 🟡 코드 반영 전) | `device_status` = 장치가 켜져 있는지 |
+| ~~`DeviceSerializer`~~ | ~~Device~~ | — | 12/10 Device 삭제로 주석 처리 |
 
 - `fields`에는 필요한 필드만 적는다. `__all__`은 쓰지 않는다.
 - Serializer는 **자료형·형식만 검수**한다. 권한 없음, 중복, 이미지 없음 같은 에러 처리는 views에서 한다.
@@ -238,7 +244,7 @@ path("inspector/images/", ImageView.as_view()),
 | --- | --- | --- | --- | --- |
 | API-01 | `inspector` | 없음 | 200 HTML | — |
 | API-02 | `upload_images` | form-data `folder_name`, `images` | 201 | 400 `FILE_REQUIRED`·`NOT_IMAGE`·`INVALID_INPUT`, 401 |
-| API-03 | `image_list` | `?folder_name=` (선택) | 200 | 401 |
+| API-03 | `image_list` | `?folder_name=`, `?page=` (둘 다 선택) | 200 | 401, 404 `PAGE_NOT_FOUND` (12/10) |
 | API-04 | `inspect` | JSON `image_id`, `request_id`(선택) | 201 새로 추론 / 200 저장된 결과 | 400, 401, 404, 409 `DUPLICATE_REQUEST`, 502·503·504 |
 | API-05 | `signup` | JSON `username`, `password` | 201 | 400, 409 `USERNAME_TAKEN` |
 | API-06 | `login_view` | JSON `username`, `password` | 200 | 400, 401 `LOGIN_FAILED` |
@@ -267,15 +273,16 @@ path("inspector/images/", ImageView.as_view()),
 | LOGIN_FAILED | 401 | 아이디 또는 비밀번호가 틀림 (하나로 통일) | ✅ |
 | FORBIDDEN | 403 | 관리자 아님, CSRF 토큰 없음 | ✅ |
 | IMAGE_NOT_FOUND | 404 | 이미지가 없음 (남의 이미지도 404) | ✅ |
+| PAGE_NOT_FOUND | 404 | 이미지 목록에 없는 페이지 (`?page=` 0, 글자, 마지막보다 큼) | ✅ 12/10 |
 | METHOD_NOT_ALLOWED | 405 | 허용하지 않는 메서드 | ✅ |
 | USERNAME_TAKEN | 409 | 아이디 중복 (동시 가입 포함) | ✅ |
 | DUPLICATE_REQUEST | 409 | 같은 `request_id`가 또 옴 (중복 클릭) | ✅ |
-| DEVICE_NOT_REGISTERED | 400 | 업로드한 PC의 `DEVICE_CODE`가 Device에 없음 (임시 코드, 07 DB 기준선 7-4) | ✅ |
-| AI_BAD_RESPONSE | 502 | AI 서버 오류 응답, JSON 아님, `model_key`가 DB와 다름 | ✅ |
+| ~~DEVICE_NOT_REGISTERED~~ | ~~400~~ | ~~업로드한 PC의 `DEVICE_CODE`가 Device에 없음~~ | 12/10 Device 삭제로 쓰지 않음 |
+| AI_BAD_RESPONSE | 502 | AI 서버 오류 응답(AI 서버 500 `INFERENCE_FAILED` 포함), JSON 아님, `model_key`가 DB와 다름, 그 밖의 요청 오류(잘못된 주소 등, 12/14 추가 — 500으로 새지 않게) | ✅ |
 | AI_SERVER_DOWN | 503 | AI 서버에 연결 안 됨 | ✅ |
 | AI_TIMEOUT | 504 | AI 서버가 5초 안에 응답 없음 | ✅ |
 
-- 오류 메시지 언어: `LANGUAGE_CODE='en-us'`라 입력 검수 오류가 영어로 나온다 (예: `username: This field is required.`). 한국어로 바꿀지 [미정].
+- 오류 메시지 언어: ✅ 12/10 `LANGUAGE_CODE='ko-kr'`로 바꿔 입력 검수 오류가 한국어로 나온다 (예: `username: 이 필드는 필수 항목입니다.`).
 
 ### API-01. `inspector` — 사용자 페이지
 
@@ -287,7 +294,7 @@ path("inspector/images/", ImageView.as_view()),
 
 - 확장자는 jpg, jpeg, png, bmp만. **하나라도 아니면 전부 저장하지 않고** 400 `NOT_IMAGE`
 - `folder_name` 1~255자, 파일 이름은 200자에서 잘림, 이름이 겹치면 뒤에 문자가 붙음
-- ✅ 장치: PC에 고정된 `device_code`(`DEVICE_CODE`)로 Device를 찾아 `device_id`로 저장 (요청 본문은 그대로). 등록 안 된 코드면 저장하지 않고 400 `DEVICE_NOT_REGISTERED` (임시 코드)
+- ~~장치: PC에 고정된 `DEVICE_CODE`로 Device를 찾아 `device_id`로 저장, 없으면 400 `DEVICE_NOT_REGISTERED`~~ → 12/10 Device 삭제. 장치 없이 저장한다
 
 요청 (`multipart/form-data`)
 
@@ -310,13 +317,25 @@ images: [kimchi_001.jpg, kimchi_002.jpg, ...]
 }
 ```
 
-화면 (12/9): 저장 후 목록(API-03)을 다시 불러와 마지막 이미지를 `main_img`에 표시한다. 같은 폴더·같은 파일명이 이미 목록에 있으면 화면이 빼고 보낸다 (서버 기준은 [미정]).
+화면 (12/9, 12/14 수정): 보내기 전에 `GET /inspector/images/?folder_name=폴더`로 **그 폴더 전체**를 받아, 같은 파일명은 빼고 보낸다 (12/14: 목록이 페이지로 나뉘어도 빠짐없이 비교. 서버 기준은 [미정]). 저장 후 목록의 **마지막 페이지**(API-03 `?page=`)를 불러와 마지막 이미지를 `main_img`에 표시한다 (12/14).
 
 ### API-03. `image_list` — 이미지 목록 (`img_list`)
 
-`GET /inspector/images/?folder_name=line1_1204`. **로그인한 사용자 본인이 올린 이미지만** 조회한다 (관리자도 본인 것만). `folder_name`을 빼면 그 사용자의 전체 이미지를 돌려준다.
+`GET /inspector/images/?folder_name=line1_1204&page=1`. **로그인한 사용자 본인이 올린 이미지만** 조회한다 (관리자도 본인 것만). `folder_name`을 빼면 그 사용자의 전체 이미지를 돌려준다.
 
 응답 (200): API-02와 같은 형식. `decision`이 null이면 아직 추론하지 않은 이미지다.
+
+페이지 (✅ 12/10 API 이동윤 `5c2267b`, 12/14 화면 권지현)
+
+- `page`가 **없으면** 지금처럼 전체를 돌려준다 (기존 키 그대로, 09 규약 5-4).
+- `page`가 **있으면** 20장씩(`IMAGE_PAGE_SIZE = 20`) 잘라 주고, 키 `page`·`total_pages`만 더한다. `count`는 그 페이지 장수가 아니라 **전체 장수**다.
+- 없는 페이지(0, 글자, 마지막보다 큼)는 404 `PAGE_NOT_FOUND` "없는 페이지입니다". 이미지가 0장이면 `page=1`은 200 `{"count": 0, "page": 1, "total_pages": 1, "images": []}`.
+
+```json
+{"count": 45, "page": 3, "total_pages": 3, "images": [ ... 5장 ... ]}
+```
+
+화면 U-5 (12/14): 제목 옆 `img_count`에 `count`(예: 45장), 목록 아래 `page_prev` · `page_info`(`3 / 3`) · `page_next`. 첫 페이지에서 이전, 마지막 페이지에서 다음 버튼을 막는다. 고른 이미지가 보이는 페이지에 있으면 선택 표시를 유지한다.
 
 ### API-04. `inspect` — 추론 (`ai_btn`)
 
@@ -324,10 +343,10 @@ images: [kimchi_001.jpg, kimchi_002.jpg, ...]
 
 1. 화면: `ai_btn`을 비활성화한다 (중복 클릭 방지, REQ-INS-02)
 2. 입력 검수 → 이미지가 없거나 남의 이미지면 404 `IMAGE_NOT_FOUND`
-3. **이미 성공한 추론이 있는 이미지면 저장된 결과를 200으로 돌려주고 끝낸다** (재검사 정책 [미정]). Job을 만들지 않으므로 새 기록이 생기지 않는다. 화면은 목록에서 검사한 이미지를 고를 때 이 응답으로 결과를 다시 보여준다 (12/9)
+3. **이미 성공한 추론이 있는 이미지면 저장된 결과를 200으로 돌려주고 끝낸다** (재검사 정책 [미정]). 조회는 `UploadedImage.latest_success_event()` (12/10 S-3, 목록 `decision`과 같은 함수). Job을 만들지 않으므로 새 기록이 생기지 않는다. 화면은 목록에서 검사한 이미지를 고를 때 이 응답으로 결과를 다시 보여준다 (12/9)
 4. InspectionJob을 PENDING으로 저장. `request_id`는 화면이 보내면 그 값, 없으면 서버가 만든다. **같은 `request_id`가 또 오면 409 `DUPLICATE_REQUEST`**
 5. `ai_gateway.services` → FastAPI `/predict` 호출 (대기 5초)
-6. 실패하면 Job을 FAILED로 바꾸고 502·503·504로 응답 (OK/NG로 저장하지 않음)
+6. 실패하면 Job을 FAILED로 바꾸고 502·503·504로 응답 (OK/NG로 저장하지 않음). 12/10부터 예상 못 한 오류로 끝나도 `finally`에서 FAILED로 바꿔 **PENDING으로 남지 않는다**. 서버(`runserver`)를 켤 때도 남아 있던 PENDING을 FAILED로 정리한다 (`InspectionJob.fail_stale()`, 리뷰 3-1)
 7. 성공하면 검출마다 `is_valid = confidence ≥ threshold`로 판정
    - 기준 통과 검출이 있으면 **NG**
    - 검출이 없으면 **OK**
@@ -376,8 +395,8 @@ images: [kimchi_001.jpg, kimchi_002.jpg, ...]
 
 - 실제 YOLO를 CPU로 1920 추론하면 5초를 넘을 수 있다 → 504 [확인 필요 — PC2 실측]
 - AI 서버는 한 번에 1장만 처리한다(lock). 동시 요청이 오면 기다리다 5초를 넘을 수 있다.
-- AI 서버의 400(`NOT_IMAGE` 등)이 Django에서 502 `AI_BAD_RESPONSE`로 바뀐다 (원래 코드를 전달하지 않음) [미정]
-- 더미 모드 결과도 실제 결과처럼 DB에 저장돼 통계에 섞인다. Django가 `/health`의 `mode`를 확인하지 않음 [미정]
+- AI 서버의 400(`NOT_IMAGE` 등)·500(`INFERENCE_FAILED`, 12/14)이 Django에서 502 `AI_BAD_RESPONSE`로 바뀐다 (메시지에 `(HTTP 500)`처럼 원래 상태 코드가 붙음, 원래 code는 전달하지 않음) [미정]
+- ⚠ 더미 모드 결과도 `kimchi_yolo_v4_1s` 이름으로 DB에 저장돼 통계에 섞인다. Django가 `mode`를 확인하지 않음 [미정]. 12/14부터 AI 서버 응답에 `mode`(`yolo`/`dummy`)가 있으니 **시연·점검 전에 `/health`가 `"mode": "yolo"`인지 먼저 확인**한다
 
 실패 응답 (503)
 
@@ -419,6 +438,7 @@ JS가 `fetch`로 부르고 JSON을 받는다. 안에서는 Django 기본 함수 
 
 - 로그아웃 버튼은 U-6-1(사용자 페이지)과 A-8(관리자 페이지) 두 곳에 있고 같은 API-07을 부른다.
 - 로그아웃하면 장비는 촬영과 컨베이어를 즉시 멈춘다 (장비 쪽 처리, 재개 방법 [보류]).
+- JWT로 부르면 세션이 없어 지울 것이 없다. 토큰은 앱이 지운다. 이 안내를 응답에 넣는 코드(V-4)는 12/14 **[보류]**로 주석 처리 (장치 미사용, 다시 쓸 때 주석 해제). 세션 로그아웃 테스트는 12/14 추가.
 
 ### API-08. `dashboard` — 관리자 페이지
 
@@ -429,8 +449,8 @@ JS가 `fetch`로 부르고 JSON을 받는다. 안에서는 Django 기본 함수 
 `GET /dashboard/stats/?start=2026-11-28&end=2026-12-04`
 
 - 기간을 안 주면 **오늘 포함 최근 7일**, 최대 366일, 형식 `YYYY-MM-DD`. start가 end보다 늦으면 400
-- **운영 DB에서 요청할 때마다 바로 집계**한다. `build_mart`와 같은 집계 함수(`kimchi/mart.py`)를 써서 화면 숫자 = Mart 파일 숫자다 (05 문서 5-4)
-- 오늘 현황(A-4)은 오늘 날짜 행이다. 데이터가 없는 날은 0으로 채운다
+- **운영 DB에서 요청할 때마다 바로 집계**한다 (`kimchi/mart.py` `inspection_summary`·`defect_summary`). Mart 파일은 12/10부터 **Silver**를 읽어 만들고, 두 숫자가 같은지는 Mart 검증 **V8·V9**가 확인한다 → 화면 숫자 = Mart 숫자 (05 5-4, 07 7-2)
+- 오늘 현황(A-4)은 오늘 날짜 행이다. 오늘이 기간 안이면 `daily`에서 꺼내 쓴다 (12/10, 같은 날을 두 번 집계하지 않음). 데이터가 없는 날은 0으로 채운다
 
 응답 (200)
 
@@ -449,8 +469,10 @@ JS가 `fetch`로 부르고 JSON을 받는다. 안에서는 Django 기본 함수 
     {"date": "2026-12-04", "class_id": 1, "label": "플라스틱·돌·금속류", "detect_count": 6}
   ],
   "ops": {
-    "models": [{"model_key": "kimchi_yolo_v1", "version": "1.0", "status": "ACTIVE"}],
-    "devices": [{"device_code": "PC-01", "device_type": "PC"}],
+    "models": [
+      {"model_key": "kimchi_yolo_v1", "version": "1.0", "status": "INACTIVE"},
+      {"model_key": "kimchi_yolo_v4_1s", "version": "v4_1s", "status": "ACTIVE"}
+    ],
     "ai_server": "ok"
   }
 }
@@ -461,14 +483,14 @@ JS가 `fetch`로 부르고 JSON을 받는다. 안에서는 Django 기본 함수 
 | `today` | `daily_inspection_summary` 오늘 행 | A-4 |
 | `daily` | `daily_inspection_summary` 기간 행 | A-5 |
 | `defects` | `daily_defect_summary` 기간 행 (`is_valid = True`만) | A-6 |
-| `ops` | AIModel, Device, FastAPI `/health` | A-7 |
+| `ops` | AIModel, FastAPI `/health` (`devices`는 12/10 삭제) | A-7 |
 
 - 키 이름은 05 문서 5-5 Mart 컬럼명과 같다.
 - 불량 판정률은 화면에서 `ng_count ÷ (ok_count + ng_count)`로 계산한다. 분모가 0이면 N/A.
-- 🟡 `devices`에 `device_status`(켜짐·꺼짐)는 코드 반영 후 추가한다. 화면 A-7은 지금 장치 종류(PC) 배지만 표시한다.
+- ~~`devices`~~: 12/10 Device 삭제로 `ops`에서 뺐다 (코드에 주석으로 남김).
 - 화면(12/9)은 `?start=`(30일 전)`&end=`(오늘)로 30일을 요청하고, `daily`에서 `total_count > 0`인 날의 마지막 7일만 A-5에 그린다. A-6은 `defects`에서 같은 7일만 날짜별·클래스별로 쌓는다. 서버 변경 없음.
 - 기록이 없으면 화면은 흐린 예시 막대와 안내 문구를 그린다 (가짜 숫자 없음).
-- 화면 처리 (12/10, `dashboard.js` `loadStats()`): 연결 실패 / 401 → `/inspector/` 이동 / 403·400·500 → 서버 `error.message` / 그리기 오류를 나눠 `stats_msg`에 안내하고, 실패해도 이전 숫자·그래프는 지우지 않는다. A-4는 분모 0이면 N/A, `avg_inference_ms`가 `null`이면 `-`. A-7은 `ops`를 AI 서버 / 모델 / 장치 세 묶음으로 표시.
+- 화면 처리 (12/10, `dashboard.js` `loadStats()`): 연결 실패 / 401 → `/inspector/` 이동 / 403·400·500 → 서버 `error.message` / 그리기 오류를 나눠 `stats_msg`에 안내하고, 실패해도 이전 숫자·그래프는 지우지 않는다. A-4는 분모 0이면 N/A, `avg_inference_ms`가 `null`이면 `-`. A-7은 `ops`를 **AI 서버 / 모델 두 묶음**으로 표시 (장치 묶음은 12/10 삭제).
 
 ### API-10. `health` · API-11. `predict` — ai_gateway (✅ 구현됨)
 
@@ -477,12 +499,13 @@ DB에 저장하지 않는다. **로그인한 사람만** 부를 수 있다 (12/7
 | 확인 | 기대 결과 |
 | --- | --- |
 | 로그인 안 하고 health | 401 `LOGIN_REQUIRED` |
-| `GET /api/ai/health/` | 200 `{"status":"ok","model_key":"kimchi_yolo_v1", "mode": "yolo"}` (가중치 없으면 `"dummy"`) |
+| `GET /api/ai/health/` | 200 `{"status":"ok","model_key":"kimchi_yolo_v4_1s","mode":"yolo","device":"GPU"}` (`KIMCHI_MODEL_PATH`가 없으면 `"mode":"dummy"`, 12/14) |
 | `POST /api/ai/predict/` + form-data `file` | 200, `detections` |
 | predict, 파일 없음 | 400 `FILE_REQUIRED` |
 | AI 서버를 끄고 health | 503 `AI_SERVER_DOWN` |
+| predict, 이미지가 아닌 파일 | 502 `AI_BAD_RESPONSE` "(HTTP 400)" (AI 서버 400 `NOT_IMAGE`) |
 
-### API-12. `token` · API-13. `token_refresh` — JWT (API·장치용, ⬜ 12/8 구현)
+### API-12. `token` · API-13. `token_refresh` — JWT (API·장치용, ✅ 12/8 구현)
 
 | 항목 | 발급 (API-12) | 재발급 (API-13) |
 | --- | --- | --- |
@@ -492,7 +515,7 @@ DB에 저장하지 않는다. **로그인한 사람만** 부를 수 있다 (12/7
 
 - 이후 요청 헤더: `Authorization: Bearer <access>`. access 5분, refresh 10분
 - `is_director`는 응답 본문에만 있고 토큰 claim에는 없다
-- 로그아웃은 클라이언트가 토큰을 지우기만 한다
+- 로그아웃은 클라이언트가 토큰을 지우기만 한다 (V-4 안내 응답은 12/14 [보류])
 
 ---
 
@@ -532,13 +555,16 @@ async function runInspect() {
 
 ### 6-2. 사용자 페이지 SCR-001 (`inspector.html` · `inspector.js`)
 
-12/9 코드(`feature/screen` 9cc224f) 기준으로 확정한 이름이다. 12/10 `feature/drf-setup` df0ea9b(PR #5 병합 뒤)에서도 같다.
+12/9 코드(`feature/screen` 9cc224f) 기준으로 확정한 이름이다. 12/10 `feature/drf-setup` df0ea9b(PR #5 병합 뒤)에서도 같다. 12/14 U-5 페이지 이동 id 4개(`img_count`, `page_prev`, `page_info`, `page_next`)를 더했다.
 
 | id | 태그 | 이벤트 | JS 함수 | 부르는 API |
 | --- | --- | --- | --- | --- |
-| `folder_open` | `<input type="file" webkitdirectory>` | change | `uploadImages()` (같은 폴더·파일명 빼기) | API-02 → API-03 |
+| `folder_open` | `<input type="file" webkitdirectory>` | change | `uploadImages()` (같은 폴더·파일명 빼기 — 12/14 `?folder_name=`으로 폴더 전체 비교) → `loadImageList("last")` (12/14) | API-03(`?folder_name=`) → API-02 → API-03(`?page=`) |
 | `main_img`, `img_name` | `<img>`, `<p>` | — | `selectImage()` 안에서 표시 | 없음 |
-| `img_list` | `<ul>` | 페이지 열 때(로그인 상태) / 항목 click | `loadImageList()` / `selectImage()` → 검사한 이미지면 `loadSavedResult()` | API-03 / 없음 · API-04(200) |
+| `img_list` | `<ul>` | 페이지 열 때(로그인 상태) / 항목 click | `loadImageList(page)` (12/14 `?page=`, 없는 페이지면 1쪽) / `selectImage()` → 검사한 이미지면 `loadSavedResult()` | API-03 / 없음 · API-04(200) |
+| `img_count` (12/14) | `<span>` | — | `loadImageList()` 안에서 `count`장 표시 | 없음 |
+| `page_prev`, `page_next` (12/14) | `<button type="button">` | click | `loadImageList(currentPage ± 1)` (첫·마지막 페이지에서 막힘) | API-03 `?page=` |
+| `page_info` (12/14) | `<span>` | — | `loadImageList()` 안에서 `page / total_pages` 표시 | 없음 |
 | `ai_btn` | `<button type="button">` | click | `runInspect()` → `showResult()` | API-04 |
 | `ai_img` | `<canvas>` | — | `drawBoxes(detections)` | 없음 |
 | `class_list` | `<ul>` | — | `showClassList(items)` | 없음 |
@@ -562,7 +588,7 @@ async function runInspect() {
 | `user_btn` | `<button type="button">` | click | `goInspector()` | API-01 (페이지 이동) |
 | `logout` | `<button type="button">` | click | `logout()` → `/inspector/` (401도 성공으로 봄, 그 밖의 실패는 버튼에 "로그아웃 실패, 다시 누르기") | API-07 |
 | `today_title`, `today_summary` | `<h2>`, `<div>` | 페이지 열 때 | `loadStats()` → `drawAll()` → `showTodaySummary()` | API-09 |
-| `ops_status` | `<div>` | 페이지 열 때 | `showOpsStatus()` → `addGroup()`(AI 서버·모델·장치 묶음) → `addStatusRow()` | API-09 |
+| `ops_status` | `<div>` | 페이지 열 때 | `showOpsStatus()` → `addGroup()`(AI 서버·모델 두 묶음, 장치는 12/10 삭제) → `addStatusRow()` | API-09 |
 | `daily_chart`, `daily_empty` | `<canvas>`, `<p>` | 페이지 열 때, 창 크기 바뀔 때 | `showDailyChart()` → `drawBars()` | API-09 |
 | `defect_chart`, `defect_empty` | `<canvas>`, `<p>` | 페이지 열 때, 창 크기 바뀔 때 | `showDefectChart()` → `drawBars()` | API-09 |
 | `stats_msg` | `<p>` | 오류일 때 (연결·서버 문구·그리기 오류 구분, 성공하면 지움) | `loadStats()` | — |
@@ -575,11 +601,12 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 
 | 항목 | 값 |
 | --- | --- |
-| 실행 | `KIMCHI_MODEL_PATH=…/kimchi_yolo_v4_1s.pt uvicorn main:app --port 8001` (127.0.0.1), 문서 `http://127.0.0.1:8001/docs`. 코드 `feature/ai-service` 981cdf6 |
-| 가중치 | ✅ 12/9 **`kimchi_yolo_v4_1s.pt`** (`handoff_v4_1s.zip`, 김도은 → 김주한, Git 없음, 타일 안 씀). 예전 `final_best.pt`에서 교체. 환경변수 `KIMCHI_MODEL_PATH`로 변경. 없으면 **더미 모드** |
+| 실행 | `KIMCHI_MODEL_PATH=…/kimchi_yolo_v4_1s.pt uvicorn main:app --port 8001` (127.0.0.1), 문서 `http://127.0.0.1:8001/docs`. 코드 `feature/drf-setup` 21eaf4d (12/14) |
+| 가중치 | ✅ 12/9 **`kimchi_yolo_v4_1s.pt`** (`handoff_v4_1s.zip`, 김도은 → 김주한, Git 없음, 타일 안 씀). 예전 `final_best.pt`에서 교체. 12/14부터 경로는 **환경변수 `KIMCHI_MODEL_PATH`로만** 받는다 (코드 안 기본 경로 없음, F-1). 없으면 **더미 모드** |
 | 추론 설정 | 입력 해상도 `IMGSZ = 1920` (학습·평가와 같음), **`CONF_MIN = 0.10` 미만 검출만 버림** (판정 기준 0.50·병해 0.20은 Django가 적용 — 병해 0.20도 이 범위 안이라 ai_service 수정 불필요) |
 | 동시 처리 | 한 번에 1장 (lock). GPU가 있으면 자동 사용 |
-| 모델 키 | ✅ 12/9 **`MODEL_KEY = "kimchi_yolo_v4_1s"`** (예전 `kimchi_yolo_v1`) — DB AIModel에 같은 `model_key`가 반드시 있어야 함. 없으면 Django가 502 `AI_BAD_RESPONSE`. 이 문서의 응답 예시는 아직 `kimchi_yolo_v1`로 둠 (구조 설명용) |
+| 모델 키 | ✅ 12/9 **`MODEL_KEY = "kimchi_yolo_v4_1s"`** (예전 `kimchi_yolo_v1`) — DB AIModel에 같은 `model_key`가 반드시 있어야 함 (migration 0009). 없으면 Django가 502 `AI_BAD_RESPONSE`. 12/14 응답 예시도 `kimchi_yolo_v4_1s`로 바꿈 |
+| 응답 `mode` | ✅ 12/14 (F-2) — `/health`·`/predict` 응답에 `"mode": "yolo"`(실제 추론) / `"dummy"`(더미) |
 | 설치 | torch 2.14.1, ultralytics 8.4.175, opencv (용량 큼) |
 
 ### AI-01. `/predict`
@@ -591,7 +618,8 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 ```json
 {
   "status": "ok",
-  "model_key": "kimchi_yolo_v1",
+  "model_key": "kimchi_yolo_v4_1s",
+  "mode": "yolo",
   "image_size": {"width": 4848, "height": 2704},
   "detections": [
     {"class_id": 0, "label": "나뭇잎·종이류", "confidence": 0.92, "box": [120, 340, 260, 410]}
@@ -613,9 +641,10 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 | 이미지로 읽을 수 없음 | 400 `NOT_IMAGE` | 502 `AI_BAD_RESPONSE` |
 | `file` 필드 자체가 없음 | 422 (FastAPI 기본 형식 `{"detail":[…]}`) | 502 (Django는 항상 `file`을 보내므로 실제로는 안 생김) |
 | GET으로 호출 | 405 | — |
-| 추론 중 예외 | 500 | 502 `AI_BAD_RESPONSE` |
+| 추론 중 예외 | 500 `INFERENCE_FAILED` (12/14부터 JSON 오류 형식) | 502 `AI_BAD_RESPONSE` "(HTTP 500)" |
 | 5초 안에 응답 없음 | — | 504 `AI_TIMEOUT` |
 | 서버 꺼짐 | — | 503 `AI_SERVER_DOWN` |
+| 그 밖의 요청 오류 (잘못된 `AI_SERVICE_URL` 등) | — | 502 `AI_BAD_RESPONSE` (12/14 추가, 전에는 500) |
 
 - 확장자 제한(jpg·jpeg·png·bmp)은 Django 업로드(API-02)에서만 한다. FastAPI는 실제로 열리는지(`cv2.imdecode`)만 본다.
 - 추론 시간(`inference_ms`, 원본 4848 × 2704, v4_1): GPU 13.0~13.2ms, 클라우드 CPU 465~749ms. Django timeout 5초보다 충분히 짧다 (김주한 12/8).
@@ -623,10 +652,10 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 ### AI-02. `/health`
 
 ```json
-{"status": "ok", "model_key": "kimchi_yolo_v1", "mode": "yolo", "device": "CPU"}
+{"status": "ok", "model_key": "kimchi_yolo_v4_1s", "mode": "yolo", "device": "CPU"}
 ```
 
-`device`는 GPU 또는 CPU. `mode`가 `dummy`면 `device` 없이 오고, 가중치가 없어 가짜 결과를 돌려주는 상태다.
+`device`는 GPU 또는 CPU. `mode`가 `dummy`면 `device` 없이 오고, `KIMCHI_MODEL_PATH`가 없거나 가중치를 못 읽어 가짜 결과를 돌려주는 상태다 (12/14). 시연·최종 점검 전에 `yolo`인지 먼저 본다.
 
 ---
 
@@ -650,9 +679,10 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 | 12 | ~~사용자 페이지에도 로그아웃 버튼을 둘 것인가?~~ → ✅ U-6-1에 둠 (12/8) | | ✅ |
 | 13 | AI timeout 5초를 유지할 것인가? → ✅ 유지 (API 전체 GPU 96ms / CPU 207ms, 12/9). Jetson은 장비 없음 | 김도은·김주한 | ✅ |
 | 14 | 더미 모드 결과를 DB에 저장할 것인가? / AI 서버 400을 Django 502로 바꾸는 것을 유지할 것인가? [미정] | | |
-| 15 | 비밀번호 규칙 적용, 오류 메시지 한국어(ko-kr) [미정] | | |
-| 16 | 삭제 정책: 지금은 전부 CASCADE(이미지 삭제 시 검사 기록도 삭제). PROTECT로 바꿀 것인가? [미정] | | |
-| 17 | **[보류]** 장비 계정, 컨베이어 재개 방법, 10분 무요청 후 장치 다시 로그인 방법 / 가짜 장치 자동 검사 실험 | | |
+| 15 | 비밀번호 규칙 적용 [미정] / 오류 메시지 한국어 → ✅ `ko-kr` (12/10) | | |
+| 16 | 삭제 정책 → ✅ 사용자·이미지·모델 PROTECT, 요청 → 결과 → 검출 CASCADE (12/10, migration 0010) | 전원 | ✅ |
+| 17 | **[보류]** 장비 계정, 컨베이어 재개 방법, 10분 무요청 후 장치 다시 로그인 방법 / 가짜 장치 자동 검사 실험 / JWT 로그아웃 안내(V-4, 12/14) — 장치를 쓰지 않아 보류 (Device 12/10 삭제) | | |
+| 18 | 이미지 목록 20장씩 나누기 → ✅ API 12/10(이동윤), 화면 U-5 이전·다음 12/14(권지현) | | ✅ |
 
 ### 코드에서 확인·수정할 것 (⚠)
 
@@ -660,9 +690,11 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 | --- | --- | --- |
 | 세션 유지 시간 | ✅ 10분 (`SESSION_COOKIE_AGE=600`, `SESSION_SAVE_EVERY_REQUEST=True`) 반영 확인 (12/10) | 이동윤 |
 | API-10·11 권한 | ✅ `AIHealthView`·`AIPredictView`에 `IsAuthenticated` 반영 확인 (12/10) | 이동윤 |
-| `.env.example` | ✅ `INSPECT_THRESHOLD`·`INSPECT_THRESHOLD_BY_CLASS`·`DEVICE_CODE` 있음 / ⚠ `DB_*`(PostgreSQL) 항목은 아직 없음 → PostgreSQL 전환 때 추가 (12/10 확인) | 이동윤 |
-| `docker-compose.yml` | ⚠ 12/10에도 DB 비밀번호가 파일에 그대로 있음 (`feature/drf-setup`) → `.env`로 옮기기. PostgreSQL 전환 전에 처리 | 이동윤 |
-| 장치 저장 | ✅ 업로드 때 `DEVICE_CODE`로 장치 찾기, `device_status` (migration 0006~0008, 07 v1.4) | 김성섭 |
+| `.env.example` | ✅ `INSPECT_THRESHOLD`·`INSPECT_THRESHOLD_BY_CLASS` 있음 / ⚠ 12/14에도 `DEVICE_CODE=PC-01`이 남아 있음 (12/10 Device 삭제로 안 씀) → 지우기 / ⚠ `DB_*`(PostgreSQL)·`KIMCHI_MODEL_PATH` 안내 없음 | 이동윤 |
+| `docker-compose.yml` | ⚠ 12/14에도 DB 비밀번호가 파일에 그대로 있음 (`feature/drf-setup`) → `.env`로 옮기기. PostgreSQL 전환 전에 처리 | 이동윤 |
+| README 5절 | ⚠ 12/14 확인: health·predict 예시가 로그인 없이 부르는 `curl`이라 401, `echo test` 파일은 이미지가 아니라 502, `KIMCHI_MODEL_PATH` 안내 없음 → 고치기 | 이동윤 |
+| ~~장치 저장~~ | ~~업로드 때 `DEVICE_CODE`로 장치 찾기~~ → 12/10 Device 삭제 (migration 0010, 코드는 `[12/10 Device 삭제]` 주석으로 남김) | 권지현 |
+| AI 오류 처리 | ✅ 12/14 그 밖의 `requests` 오류도 502로 (`ai_gateway/services.py`, 김도은 dea369d). 김주한 님의 health 2초(A-1)·AI 오류 코드 전달(A-2)은 `feature/ai-service`에만 있음 [결정 대기] | 김주한 |
 | 실제 추론 시간 | ✅ 12/8 v4_1 GPU 13.0~13.2ms, 클라우드 CPU 465~749ms → timeout 5초 유지. Jetson은 장비 없음 | 김주한 |
 
 ## 부록. 김주한 님 문서(인증·인가 표)에 맞출 내용
@@ -695,3 +727,4 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 | v0.6.1 | 2026-12-09 | 문서 일관성 확인: 기준 문서 07 v1.4·06 실행검증 추가, 0절·API-02·코드 확인 표의 장치를 ✅(07 v1.4 반영)로, 공통 오류 표에 400 `DEVICE_NOT_REGISTERED` 추가, API-02 화면 동작을 12/9 코드로, API-04 예시의 병해 0.34 → 0.15 (새 기준 0.20에서도 기준 미만이 되게), 6-1 예시 코드 이름을 실제 코드(`selectedImageId`, `crypto.randomUUID()`)와 맞춤 | 권지현 |
 | v0.6.2 | 2026-12-10 | 기준일 12/10 정리: 새 모델(v4_1s) 테스트 결과 제외 — 0절 AI timeout·AI-01 추론 시간은 12/8 v4_1 측정값으로, 판정 기준 절의 12/9 PC1 실행 결과 문장 삭제. 서비스 모델·가중치·`MODEL_KEY` 설정은 그대로 | 권지현 |
 | v0.7 | 2026-12-10 | 12/10 코드(`feature/drf-setup` df0ea9b) 확인: 세션 10분·API-10·11 로그인 권한 ✅, `.env.example` 판정 기준·장치 ✅ / `DB_*` 없음 ⚠, `docker-compose.yml` 비밀번호 ⚠ 그대로. API-09에 화면 오류 처리·N/A·`-`·A-7 묶음, 6-3 `logout`·`ops_status`·`stats_msg` 동작 추가. 코드 확인 표의 추론 시간은 12/8 v4_1 값 | 권지현 |
+| v0.8 | 2026-12-14 | 12/14 코드(`feature/drf-setup` da22e7e) 확인: **12/10** Device 삭제(0절·API-02·API-09·4절·공통 오류·6-3, `DEVICE_NOT_REGISTERED` 취소선), 삭제 규칙 PROTECT·예전 모델 INACTIVE(0절·체크리스트 16), `ko-kr`(공통 오류·체크리스트 15), API-03 `?page=`·`PAGE_NOT_FOUND`, Signup 비밀번호 255, S-3 `latest_success_event()`, PENDING 남지 않게(API-04 6번), Mart는 Silver를 읽고 V8·V9로 화면 숫자와 비교, API-12·13 ⬜ → ✅ / **12/14** U-5 페이지 이동 화면(1절·API-02·API-03·6-2, id 4개), V-4 JWT 로그아웃 안내 [보류], AI 서버 `KIMCHI_MODEL_PATH` 필수·응답 `mode`·500 `INFERENCE_FAILED`(7절), 그 밖의 요청 오류 502, 응답 예시 `kimchi_yolo_v4_1s`, 코드 확인 표에 README·`.env.example` `DEVICE_CODE` ⚠ | 권지현 |
