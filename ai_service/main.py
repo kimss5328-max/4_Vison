@@ -6,13 +6,14 @@
 - 응답 형식: 02 데이터정의서 2-2 / API 명세서 7절 F1
 - 오류 형식: README 6절 {"error": {"code", "message"}}
 - 가중치 파일이 없으면 더미 모드: 기존 더미와 같은 고정 결과를 돌려준다 (팀원이 가중치 없이도 Django 흐름을 테스트할 수 있게)
+- 가중치 경로는 환경변수 KIMCHI_MODEL_PATH로만 받는다. 없으면 더미 모드 (12/14 F-1)
+- 응답의 mode("yolo" / "dummy")로 실제 추론인지 더미인지 구분한다 (12/14 F-2)
 
 실행: uvicorn main:app --port 8001   /   테스트: http://localhost:8001/docs
 """
 
 import os
 import threading
-from pathlib import Path
 
 import cv2
 import numpy as np
@@ -21,12 +22,9 @@ from fastapi import FastAPI, File, UploadFile
 from fastapi.responses import JSONResponse
 from ultralytics import YOLO
 
-# 가중치 위치: model/subject8_kimchi_detection/models/final/final_best.pt (Git 제외 파일)
-REPO_ROOT = Path(__file__).resolve().parents[1]
-MODEL_PATH = Path(os.getenv(
-    "KIMCHI_MODEL_PATH",
-    REPO_ROOT / "model" / "subject8_kimchi_detection" / "models" / "final" / "final_best.pt",
-))
+# 가중치 위치는 환경변수 KIMCHI_MODEL_PATH로만 받는다 (Git 제외 파일, NDA)
+# 기본 경로를 두지 않는다: 옛 final_best.pt가 v4_1s 이름으로 저장되는 것을 막기 위해 (F-1, 12/14)
+MODEL_PATH = os.getenv("KIMCHI_MODEL_PATH")
 MODEL_KEY = "kimchi_yolo_v4_1s"  # DB AIModel.model_key와 같아야 한다
 IMGSZ = 1920                  # 교과 8 학습·평가 해상도
 CONF_MIN = 0.10               # 이 값 미만 검출만 버린다. 판정 기준(0.5)은 Django가 적용
@@ -38,14 +36,18 @@ lock = threading.Lock()  # YOLO 모델은 동시에 두 요청이 쓰면 안 된
 # 서버 시작 때 모델을 한 번만 불러온다. 파일이 없으면 서버는 켜지고 더미 모드로 동작한다.
 model = None
 load_error = None
-try:
-    model = YOLO(str(MODEL_PATH))
-    # 첫 요청만 느린 문제 방지 (Django timeout 5초): 빈 이미지로 한 번 미리 추론
-    model.predict(np.zeros((640, 640, 3), dtype=np.uint8), imgsz=IMGSZ, device=DEVICE, verbose=False)
-    print(f"모델 로드 완료: {MODEL_PATH} / 장치: {'GPU' if DEVICE != 'cpu' else 'CPU'}")
-except Exception as e:
-    load_error = f"모델을 불러오지 못했습니다: {MODEL_PATH} ({e})"
+if not MODEL_PATH:
+    load_error = "KIMCHI_MODEL_PATH가 설정되지 않았습니다"
     print(load_error, "→ 더미 모드로 실행합니다")
+else:
+    try:
+        model = YOLO(MODEL_PATH)
+        # 첫 요청만 느린 문제 방지 (Django timeout 5초): 빈 이미지로 한 번 미리 추론
+        model.predict(np.zeros((640, 640, 3), dtype=np.uint8), imgsz=IMGSZ, device=DEVICE, verbose=False)
+        print(f"모델 로드 완료: {MODEL_PATH} / 장치: {'GPU' if DEVICE != 'cpu' else 'CPU'}")
+    except Exception as e:
+        load_error = f"모델을 불러오지 못했습니다: {MODEL_PATH} ({e})"
+        print(load_error, "→ 더미 모드로 실행합니다")
 
 
 # 가중치가 없을 때 돌려줄 고정 결과 (이전 더미 main.py와 같은 내용, 클래스 이름만 dataset.yaml 기준)
@@ -80,11 +82,16 @@ def predict(file: UploadFile = File(...)):
     height, width = image.shape[:2]
 
     if model is None:  # 더미 모드
-        return {"status": "ok", "model_key": MODEL_KEY, "image_size": {"width": width, "height": height},
+        return {"status": "ok", "model_key": MODEL_KEY, "mode": "dummy",
+                "image_size": {"width": width, "height": height},
                 "detections": DUMMY_DETECTIONS, "inference_ms": 14.0}
 
-    with lock:
-        result = model.predict(image, imgsz=IMGSZ, conf=CONF_MIN, device=DEVICE, verbose=False)[0]
+    try:
+        with lock:
+            result = model.predict(image, imgsz=IMGSZ, conf=CONF_MIN, device=DEVICE, verbose=False)[0]
+    except Exception as e:  # GPU 메모리 부족 등: 기본 500(글자) 대신 같은 오류 형식으로 (12/14)
+        print(f"추론 실패: {e}")
+        return error(500, "INFERENCE_FAILED", "AI 추론 중 오류가 났습니다")
 
     detections = []
     for xyxy, cls, conf in zip(result.boxes.xyxy.tolist(), result.boxes.cls.tolist(), result.boxes.conf.tolist()):
@@ -99,6 +106,7 @@ def predict(file: UploadFile = File(...)):
     return {
         "status": "ok",
         "model_key": MODEL_KEY,
+        "mode": "yolo",
         "image_size": {"width": width, "height": height},
         "detections": detections,
         "inference_ms": round(result.speed["inference"], 1),  # 모델 추론 시간만 (KPI 평균 추론 시간)

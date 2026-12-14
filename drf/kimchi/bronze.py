@@ -67,6 +67,7 @@ def job_rows(lo, hi):
         .order_by("created_at", "id")
         .values("request_id", "user_id", "image_id", "status", "durations_ms", "created_at",
                 job_id=F("pk"))
+        .iterator()
     )
     return _ordered(rows, JOB_COLUMNS)
 
@@ -78,6 +79,7 @@ def event_rows(lo, hi):
         .order_by("id")
         .values("event_id", "job_id", "decision", "threshold", "recorded_at",
                 model_id=F("ai_model_id"))
+        .iterator()
     )
     return _ordered(rows, EVENT_COLUMNS)
 
@@ -91,6 +93,7 @@ def detection_rows(lo, hi):
         .order_by("id")
         .values("class_id", "label", "confidence", "box", "is_valid",
                 detection_id=F("pk"), event_id=F("inference_event__event_id"))
+        .iterator()
     )
     return _ordered(rows, DETECTION_COLUMNS)
 
@@ -159,8 +162,7 @@ def build_bronze(day, root=BRONZE_ROOT, overwrite=False):
     checks = []
     for name, read, count_in_db in TABLES:
         path = run_dir / f"{name}.jsonl"
-        rows = read(lo, hi)
-        written = write_jsonl(path, rows)
+        written = write_jsonl(path, read(lo, hi))
         in_file = count_lines(path)          # 저장한 파일을 다시 읽은 줄 수
         in_db = count_in_db(lo, hi)          # 같은 조건으로 DB에서 다시 센 행 수
         files[name] = {"file": path.name, "rows": written}
