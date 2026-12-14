@@ -5,7 +5,8 @@ Mart 집계 실행 명령
     python manage.py build_mart --start 2026-12-01 --end 2026-12-07
 
 먼저 기간 안 날짜의 Silver가 있어야 한다 (build_bronze → build_silver).
-Silver가 없는 날은 0으로 채우고 어느 날짜인지 알려 준다.
+Silver가 없는 날은 0으로 채우고 어느 날짜인지 알려 준다 (많으면 앞 10일만 보여 준다).
+기간은 최대 366일이다 (화면 통계 API와 같은 기준).
 
 결과
 - drf/lake/mart/<실행시각>/daily_inspection_summary.parquet (+ .json)
@@ -20,6 +21,8 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from kimchi.mart import build_mart
+
+MISSING_SHOWN = 10        # Silver가 없는 날짜를 터미널에 몇 개까지 보여 줄지
 
 
 class Command(BaseCommand):
@@ -38,17 +41,20 @@ class Command(BaseCommand):
             raise CommandError("--start, --end는 YYYY-MM-DD 형식으로 넣어 주세요")
         if start > end:
             raise CommandError("--start가 --end보다 늦습니다")
+        if (end - start).days > 365:   # 화면 통계 API(views._parse_period)와 같은 기준
+            raise CommandError("기간은 최대 366일입니다")
 
         snapshot = build_mart(start, end)
         s = snapshot.summary
 
         self.stdout.write(f"기간: {start} ~ {end}")
         self.stdout.write(f"원본: {s['source']}")
-        if s["missing_silver_days"]:
-            self.stdout.write(self.style.WARNING(
-                f"Silver가 없어서 0으로 채운 날짜 {len(s['missing_silver_days'])}일: "
-                + ", ".join(s["missing_silver_days"])
-            ))
+        missing = s["missing_silver_days"]
+        if missing:
+            shown = ", ".join(missing[:MISSING_SHOWN])
+            if len(missing) > MISSING_SHOWN:
+                shown += f" 외 {len(missing) - MISSING_SHOWN}일"
+            self.stdout.write(self.style.WARNING(f"Silver가 없어서 0으로 채운 날짜 {len(missing)}일: {shown}"))
         self.stdout.write(f"저장: {snapshot.output_dir}/")
         self.stdout.write(f"원본 InferenceEvent: {snapshot.source_count}건")
         for name, info in s["marts"].items():
