@@ -86,7 +86,7 @@ curl -F "file=@/tmp/test.jpg" http://127.0.0.1:8000/api/ai/predict/
 
 | 확인 | 기대 결과 |
 |---|---|
-| health | 200 `{"status":"ok","model_key":"kimchi_yolo_v1"}` |
+| health | 200 `{"status":"ok","model_key":"kimchi_yolo_v4_1s","mode":"dummy"}` (가중치 있으면 `"mode":"yolo"`) |
 | predict + 파일 | 200, `detections` 3개 (더미) |
 | predict, 파일 없음 | 400 `FILE_REQUIRED` |
 | AI 서버를 끄고 health | 503 `AI_SERVER_DOWN` |

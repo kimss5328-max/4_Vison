@@ -316,50 +316,55 @@ def inspect(request):
     except IntegrityError:
         raise ApiError(409, "DUPLICATE_REQUEST", "같은 요청이 이미 처리 중이거나 처리되었습니다")
 
-    # 5·6. AI 서버 호출. 실패하면 FAILED로 바꾸고 502·503·504 그대로 응답
-    ai_started = perf_counter()
+    # 여기부터 어떻게 끝나든(성공·오류·예상 못 한 오류) PENDING으로 남기지 않는다 (리뷰 3-1)
     try:
-        result = request_predict(upload)
-    except ApiError:
-        _mark_failed(job, {"ai_http": _elapsed_ms(ai_started), "total": _elapsed_ms(started)})
-        raise
-    ai_http_ms = _elapsed_ms(ai_started)
+        # 5·6. AI 서버 호출. 실패하면 FAILED로 바꾸고 502·503·504 그대로 응답
+        ai_started = perf_counter()
+        try:
+            result = request_predict(upload)
+        except ApiError:
+            _mark_failed(job, {"ai_http": _elapsed_ms(ai_started), "total": _elapsed_ms(started)})
+            raise
+        ai_http_ms = _elapsed_ms(ai_started)
 
-    # 7·8. 판정하고 InferenceEvent 1줄 + DetectionResult N줄 저장, Job SUCCESS
-    #      판정은 클래스별 기준, InferenceEvent.threshold에는 기본값만 저장 (12/9 결정)
-    threshold = settings.INSPECT_THRESHOLD
-    try:
-        ai_model = AIModel.objects.filter(model_key=result.get("model_key")).first()
-        if ai_model is None:
-            raise ValueError(f"등록되지 않은 model_key: {result.get('model_key')}")
-        detections = _parse_detections(
-            result.get("detections"), threshold, settings.INSPECT_THRESHOLD_BY_CLASS
-        )
-
-        with transaction.atomic():
-            event = InferenceEvent.objects.create(
-                event_id=f"evt-{uuid.uuid4()}",
-                job=job,
-                ai_model=ai_model,
-                decision=_decide(detections),
-                threshold=threshold,
+        # 7·8. 판정하고 InferenceEvent 1줄 + DetectionResult N줄 저장, Job SUCCESS
+        #      판정은 클래스별 기준, InferenceEvent.threshold에는 기본값만 저장 (12/9 결정)
+        threshold = settings.INSPECT_THRESHOLD
+        try:
+            ai_model = AIModel.objects.filter(model_key=result.get("model_key")).first()
+            if ai_model is None:
+                raise ValueError(f"등록되지 않은 model_key: {result.get('model_key')}")
+            detections = _parse_detections(
+                result.get("detections"), threshold, settings.INSPECT_THRESHOLD_BY_CLASS
             )
-            DetectionResult.objects.bulk_create(
-                DetectionResult(inference_event=event, **d) for d in detections
-            )
-            job.status = "SUCCESS"
-            job.durations_ms = {
-                "ai_http": ai_http_ms,
-                "inference": result.get("inference_ms"),
-                "total": _elapsed_ms(started),
-            }
-            job.save(update_fields=["status", "durations_ms"])
-    except (KeyError, TypeError, ValueError, IntegrityError, AttributeError) as e:
-        _mark_failed(job, {"ai_http": ai_http_ms, "total": _elapsed_ms(started)})
-        raise ApiError(502, "AI_BAD_RESPONSE", f"AI 서버 응답을 저장할 수 없습니다 ({e})")
 
-    # 9. 결과 응답
-    return Response(_inspect_response(event, already_inspected=False), status=status.HTTP_201_CREATED)
+            with transaction.atomic():
+                event = InferenceEvent.objects.create(
+                    event_id=f"evt-{uuid.uuid4()}",
+                    job=job,
+                    ai_model=ai_model,
+                    decision=_decide(detections),
+                    threshold=threshold,
+                )
+                DetectionResult.objects.bulk_create(
+                    DetectionResult(inference_event=event, **d) for d in detections
+                )
+                job.status = "SUCCESS"
+                job.durations_ms = {
+                    "ai_http": ai_http_ms,
+                    "inference": result.get("inference_ms"),
+                    "total": _elapsed_ms(started),
+                }
+                job.save(update_fields=["status", "durations_ms"])
+        except (KeyError, TypeError, ValueError, IntegrityError, AttributeError) as e:
+            _mark_failed(job, {"ai_http": ai_http_ms, "total": _elapsed_ms(started)})
+            raise ApiError(502, "AI_BAD_RESPONSE", f"AI 서버 응답을 저장할 수 없습니다 ({e})")
+
+        # 9. 결과 응답
+        return Response(_inspect_response(event, already_inspected=False), status=status.HTTP_201_CREATED)
+    finally:
+        # 위에서 SUCCESS나 FAILED로 바뀌었으면 아무 일도 하지 않는다
+        InspectionJob.objects.filter(pk=job.pk, status="PENDING").update(status="FAILED")
 
 # =============================================================================
 # 5. signup — 회원가입 (reg_account)

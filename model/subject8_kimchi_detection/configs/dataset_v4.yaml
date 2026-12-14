@@ -1,0 +1,15 @@
+# kimchi_v4: v2 기준, 클래스 5 박스 중 짧은 변 30px(원본) 미만 제거
+# 분할 배정은 kimchi_v1과 같음 (Bridge Holdout은 data/bridge_holdout_v4, 이 파일에 넣지 않음)
+path: /home/user1/4_Vison/subject8_kimchi_detection/data/yolo_v4
+train: images/train
+val: images/val
+test: images/test
+nc: 7
+names:
+  0: "나뭇잎·종이류"
+  1: "플라스틱·돌·금속류"
+  2: "나뭇가지류"
+  3: "벌레류"
+  4: "고무장갑"
+  5: "병해·갈변"
+  6: "파·고추"
