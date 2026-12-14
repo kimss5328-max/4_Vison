@@ -14,6 +14,10 @@ const logoutBtn = document.getElementById("logout");
 const folderOpen = document.getElementById("folder_open");   // U-9
 const uploadMsg = document.getElementById("upload_msg");
 const imgList = document.getElementById("img_list");         // U-5
+const imgCount = document.getElementById("img_count");     // U-5 전체 장수 (12/14)
+const pagePrev = document.getElementById("page_prev");       // U-5 페이지 이동 (12/14)
+const pageNext = document.getElementById("page_next");
+const pageInfo = document.getElementById("page_info");
 const mainImg = document.getElementById("main_img");         // U-1
 const imgName = document.getElementById("img_name");
 const aiImg = document.getElementById("ai_img");             // U-4
@@ -24,7 +28,8 @@ const classAll = document.getElementById("class_all");       // U-11
 
 let selectedImageId = null;   // 검사할 이미지 id
 let selectedLi = null;        // 목록에서 고른 줄
-let savedImages = [];         // 서버 목록 (중복 업로드 확인용)
+let currentPage = 1;          // 지금 보고 있는 목록 페이지 (API-03 ?page=, 20장씩) (12/14)
+let totalPages = 1;
 
 function getCsrfToken() {
   return document.querySelector("[name=csrfmiddlewaretoken]").value;
@@ -149,14 +154,27 @@ logoutBtn.addEventListener("click", logout);
 userPw.addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });   // 엔터로 로그인
 
 
-// ---------- U-5 이미지 목록 (API-03) ----------
-async function loadImageList() {
+// ---------- U-5 이미지 목록 (API-03, 20장씩) — 12/14 페이지 이동 추가 ----------
+// page: 보여 줄 페이지 번호, "last"면 마지막 페이지 (업로드 직후 새 이미지 보기)
+async function loadImageList(page = currentPage) {
   try {
-    const res = await fetch("/inspector/images/");
-    const data = await res.json();
+    let res = await fetch(`/inspector/images/?page=${page === "last" ? 1 : page}`);
+    let data = await res.json();
+    if (res.status === 404 && page !== 1) return loadImageList(1);   // 없는 페이지 → 첫 페이지
     if (!res.ok) return;
+    if (page === "last" && data.total_pages > 1) {
+      res = await fetch(`/inspector/images/?page=${data.total_pages}`);
+      data = await res.json();
+      if (!res.ok) return;
+    }
 
-    savedImages = data.images;                                // 지금 목록 기억해 두기
+    currentPage = data.page;
+    totalPages = data.total_pages;
+    imgCount.textContent = `${data.count}장`;
+    pageInfo.textContent = `${currentPage} / ${totalPages}`;
+    pagePrev.disabled = currentPage <= 1;
+    pageNext.disabled = currentPage >= totalPages;
+
     imgList.textContent = "";
     if (data.count === 0) {
       const li = document.createElement("li");
@@ -174,12 +192,19 @@ async function loadImageList() {
       setBadge(badge, img.decision);
       li.append(name, badge);
       li.addEventListener("click", () => selectImage(img, li));
+      if (img.id === selectedImageId) {                       // 고른 이미지가 이 페이지에 있으면 표시 유지 (12/14)
+        li.classList.add("selected");
+        selectedLi = li;
+      }
       imgList.appendChild(li);
     });
   } catch (e) {
     imgList.textContent = "목록을 불러오지 못했습니다";
   }
 }
+// 이전·다음 버튼 (12/14)
+pagePrev.addEventListener("click", () => loadImageList(currentPage - 1));
+pageNext.addEventListener("click", () => loadImageList(currentPage + 1));
 
 function clearResult() {                                      // 다른 이미지를 고르면 결과 칸 비우기
   classList.textContent = "";
@@ -234,10 +259,22 @@ async function uploadImages() {
   }
   const folderName = files[0].webkitRelativePath.split("/")[0] || "upload";
 
-  // 같은 폴더 + 같은 파일명이 이미 목록에 있으면 빼기
-  const already = new Set(
-    savedImages.filter((img) => img.folder_name === folderName).map((img) => img.original_name)
-  );
+  // 같은 폴더 + 같은 파일명이 이미 서버에 있으면 빼기 (12/14: 페이지와 상관없이 그 폴더 전체를 받아 비교)
+  let already;
+  try {
+    const res = await fetch(`/inspector/images/?folder_name=${encodeURIComponent(folderName)}`);
+    const data = await res.json();
+    if (!res.ok) {
+      uploadMsg.textContent = data.error.message;
+      folderOpen.value = "";
+      return;
+    }
+    already = new Set(data.images.map((img) => img.original_name));
+  } catch (e) {
+    uploadMsg.textContent = "서버에 연결할 수 없습니다";
+    folderOpen.value = "";
+    return;
+  }
   const newFiles = [...files].filter((f) => !already.has(f.name));
   const skipped = files.length - newFiles.length;
 
@@ -266,7 +303,7 @@ async function uploadImages() {
     uploadMsg.textContent = skipped
       ? `새 이미지 ${data.count}장 저장, ${skipped}장은 이미 있어서 건너뜀`
       : `이미지 ${data.count}장을 저장했습니다`;
-    await loadImageList();
+    await loadImageList("last");                              // 새 이미지는 목록 맨 끝 → 마지막 페이지 (12/14)
     const lastLi = imgList.lastElementChild;
     if (lastLi) lastLi.click();
   } catch (e) {

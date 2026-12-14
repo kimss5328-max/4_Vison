@@ -41,8 +41,13 @@
     <p id="upload_msg" role="status"></p>
 
     <div class="card list-card">                                         <!-- U-5 -->
-      <h2 class="panel-title">이미지 목록</h2>
+      <h2 class="panel-title">이미지 목록 <span id="img_count" class="count"></span></h2>  <!-- U-5 전체 장수 (12/14) -->
       <ul id="img_list"></ul>
+      <div class="pager">                                                <!-- U-5 페이지 이동 (12/14) -->
+        <button type="button" id="page_prev" disabled>이전</button>
+        <span id="page_info">- / -</span>
+        <button type="button" id="page_next" disabled>다음</button>
+      </div>
     </div>
   </section>
 

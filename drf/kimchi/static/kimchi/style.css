@@ -83,6 +83,18 @@ input {
 #img_list .badge { min-width: 56px; }
 #img_list li.selected { background: #2e2650; color: #fff; }
 #img_list .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* U-5 제목 옆 전체 장수 (12/14) */
+.panel-title .count { margin-left: 6px; font-size: 12px; font-weight: 400; color: #a1a1aa; }
+
+/* U-5 페이지 이동 (12/14): 이전 | 1 / 3 | 다음 (목록 아래에 고정) */
+#img_list { flex: 1; min-height: 0; }      /* 목록만 스크롤, 페이지 버튼은 아래에 보이게 */
+.pager {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding-top: 10px; border-top: 1px solid #1f1f27;
+}
+.pager button { padding: 5px 12px; font-size: 12px; }
+.pager button:disabled { cursor: default; opacity: 0.35; }
+#page_info { font-size: 13px; color: #d6d6de; }
 
 /* U-1·U-4: 카드 안에서 가로·세로 가운데 */
 .col-center { min-height: 0; }
