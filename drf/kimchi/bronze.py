@@ -34,7 +34,6 @@ MANIFEST_NAME = "_manifest.json"
 
 
 # 파일에 적는 키와 순서 (05 문서 컬럼명과 같게, PK만 <테이블>_id로 적는다)
-# UPLOAD_COLUMNS = ["image_id", "user_id", "device_id", "folder_name", "original_name", "file_path", "uploaded_at"]  [12/10 Device 삭제]
 UPLOAD_COLUMNS = ["image_id", "user_id", "folder_name", "original_name", "file_path", "uploaded_at"]
 JOB_COLUMNS = ["job_id", "request_id", "user_id", "image_id", "status", "durations_ms", "created_at"]
 EVENT_COLUMNS = ["event_id", "job_id", "model_id", "decision", "threshold", "recorded_at"]
@@ -42,7 +41,7 @@ DETECTION_COLUMNS = ["detection_id", "event_id", "class_id", "label", "confidenc
 
 
 def _ordered(rows, columns):
-    """키 순서를 정해진 대로 맞춘다 (값은 그대로)"""
+    """키 순서를 정해진 대로 맞춘다 (값은 그대로). 한 행씩 넘겨준다 (전부 메모리에 올리지 않는다)"""
     return [{key: row[key] for key in columns} for row in rows]
 
 
@@ -54,9 +53,9 @@ def upload_rows(lo, hi):
     rows = (
         UploadedImage.objects.filter(uploaded_at__gte=lo, uploaded_at__lt=hi)
         .order_by("id")
-        # .values("user_id", "device_id", "folder_name", ...)  [12/10 Device 삭제]
         .values("user_id", "folder_name", "original_name", "file_path", "uploaded_at",
                 image_id=F("pk"))
+        .iterator()
     )
     return _ordered(rows, UPLOAD_COLUMNS)
 
@@ -124,12 +123,16 @@ def _to_json(value):
 
 
 def write_jsonl(path, rows):
-    """rows를 한 줄에 하나씩 쓴다. 다 쓴 뒤에 이름을 바꿔서, 쓰다 멈춘 파일이 남지 않게 한다"""
+    """rows를 한 줄에 하나씩 쓰고 쓴 줄 수를 돌려준다.
+    다 쓴 뒤에 이름을 바꿔서, 쓰다 멈춘 파일이 남지 않게 한다"""
     tmp = path.with_name(path.name + ".tmp")
+    written = 0
     with tmp.open("w", encoding="utf-8") as f:
         for row in rows:
             f.write(json.dumps(row, ensure_ascii=False, default=_to_json) + "\n")
+            written += 1
     tmp.replace(path)
+    return written
 
 
 def count_lines(path):
@@ -157,11 +160,10 @@ def build_bronze(day, root=BRONZE_ROOT, overwrite=False):
     for name, read, count_in_db in TABLES:
         path = run_dir / f"{name}.jsonl"
         rows = read(lo, hi)
-        write_jsonl(path, rows)
-
+        written = write_jsonl(path, rows)
         in_file = count_lines(path)          # 저장한 파일을 다시 읽은 줄 수
         in_db = count_in_db(lo, hi)          # 같은 조건으로 DB에서 다시 센 행 수
-        files[name] = {"file": path.name, "rows": len(rows)}
+        files[name] = {"file": path.name, "rows": written}
         checks.append({
             "name": f"{name}: DB 행 수 = 파일 줄 수",
             "expected": in_db,

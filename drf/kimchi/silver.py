@@ -14,7 +14,7 @@ lake/bronze/<YYYYMMDD>/*.jsonl  ──정리·검사──▶  lake/silver/<YYYY
 """
 
 import json
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pyarrow as pa
@@ -258,16 +258,17 @@ def build_silver(day, bronze_root=BRONZE_ROOT, root=SILVER_ROOT, overwrite=False
     saved_events = pq.read_table(event_path)
     saved_detections = pq.read_table(detection_path)
     event_ids = saved_events.column("event_id").to_pylist()
+    event_id_set = set(event_ids)
     checks = [
         _check("S1 Bronze 결과 줄 수 = Silver 행 수 + 걸러낸 수",
                len(bronze_events), saved_events.num_rows + sum(rejected_events.values())),
         _check("S2 Bronze 검출 줄 수 = Silver 행 수 + 걸러낸 수",
                len(bronze_detections), saved_detections.num_rows + sum(rejected_detections.values())),
-        _check("S3 Silver 결과의 event_id 중복 수", 0, len(event_ids) - len(set(event_ids))),
+        _check("S3 Silver 결과의 event_id 중복 수", 0, len(event_ids) - len(event_id_set)),
         _check("S4 Silver 결과의 date_kst가 이 날짜가 아닌 행 수", 0,
                sum(1 for d in saved_events.column("date_kst").to_pylist() if d != day)),
         _check("S5 속한 결과가 없는 Silver 검출 수", 0,
-               sum(1 for e in saved_detections.column("event_id").to_pylist() if e not in set(event_ids))),
+               sum(1 for e in saved_detections.column("event_id").to_pylist() if e not in event_id_set)),
     ]
 
     try:
