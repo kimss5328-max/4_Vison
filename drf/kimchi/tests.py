@@ -6,10 +6,12 @@ kimchi 테스트 — 이미지 목록 페이지네이션 (API-03, 12/10)
 - 이미지 파일은 만들지 않고 DB 줄만 넣는다 (목록 API는 파일을 읽지 않음)
 """
 
+import tempfile   # 업로드 테스트용 임시 media 폴더 (12/15)
 import uuid
 
+from django.core.files.uploadedfile import SimpleUploadedFile   # (12/15)
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, override_settings   # override_settings 추가 (12/15)
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
@@ -177,3 +179,36 @@ class LogoutTokenTest(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json(), {"message": "로그아웃되었습니다"})
         self.assertEqual(client.get(URL).status_code, 401)
+
+class UploadDuplicateTest(TestCase):
+    """POST /inspector/images/ — 내가 이미 올린 파일명은 폴더와 상관없이 건너뛴다 (12/15)"""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="upload_t", password="pw-test-1234")
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.media = override_settings(MEDIA_ROOT=tempfile.mkdtemp())   # 테스트 파일은 임시 폴더에 (내 media는 그대로)
+        self.media.enable()
+
+    def tearDown(self):
+        self.media.disable()
+
+    def upload(self, folder, *names):
+        files = [SimpleUploadedFile(n, b"fake", content_type="image/jpeg") for n in names]
+        return self.client.post(URL, {"folder_name": folder, "images": files}, format="multipart")
+
+    # ---------- 13. 다른 폴더라도 같은 파일명은 건너뜀, 새 파일만 저장 ----------
+    def test_skip_same_name_in_other_folder(self):
+        self.assertEqual(self.upload("kimchi_img", "a.jpg").status_code, 201)
+        res = self.upload("upload", "a.jpg", "b.jpg")
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual((res.json()["count"], res.json()["skipped"]), (1, 1))
+        self.assertEqual(res.json()["skipped_names"], ["a.jpg"])
+        self.assertEqual(UploadedImage.objects.filter(original_name="a.jpg").count(), 1)
+
+    # ---------- 14. 전부 이미 있으면 200 + count 0 ----------
+    def test_all_skipped(self):
+        self.upload("upload", "a.jpg")
+        res = self.upload("upload", "a.jpg")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual((res.json()["count"], res.json()["skipped"]), (0, 1))

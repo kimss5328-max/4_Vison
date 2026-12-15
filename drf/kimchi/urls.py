@@ -5,6 +5,7 @@ config/urls.py에서 path("", include("kimchi.urls"))로 연결되어 있다.
 
 from django.conf import settings
 from django.urls import path, re_path
+from django.views.generic import RedirectView   # 첫 주소 → 사용자 페이지 (12/15)
 from django.views.static import serve
 
 from . import views
@@ -12,6 +13,7 @@ from . import views
 app_name = "kimchi"
 
 urlpatterns = [
+    path("", RedirectView.as_view(url="/inspector/")),      # 첫 주소 → 사용자 페이지 (12/15)
     # 사용자 페이지
     path("inspector/", views.inspector, name="inspector"),                  # 1 GET  HTML
     path("inspector/images/", views.ImageView.as_view(), name="images"),    # 2 POST 업로드 / 3 GET 목록
