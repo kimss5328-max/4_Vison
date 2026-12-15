@@ -28,6 +28,7 @@ MODEL_PATH = os.getenv("KIMCHI_MODEL_PATH")
 MODEL_KEY = "kimchi_yolo_v4_1s"  # DB AIModel.model_key와 같아야 한다
 IMGSZ = 1920                  # 교과 8 학습·평가 해상도
 CONF_MIN = 0.10               # 이 값 미만 검출만 버린다. 판정 기준(0.5)은 Django가 적용
+CONTAIN_RATIO = 0.8           # 같은 클래스 작은 박스가 큰 박스 안에 이 비율 이상 들어가면 신뢰도 낮은 쪽 제거 (1.01이면 끔)
 DEVICE = "0" if torch.cuda.is_available() else "cpu"  # GPU가 있으면 GPU
 
 app = FastAPI(title="kimchi ai_service")
@@ -60,6 +61,30 @@ DUMMY_DETECTIONS = [
 
 def error(status_code, code, message):
     return JSONResponse(status_code=status_code, content={"error": {"code": code, "message": message}})
+
+
+def remove_contained(detections, ratio=CONTAIN_RATIO):
+    """같은 클래스에서 한 박스가 다른 박스 안에 ratio 이상 들어가면 신뢰도 높은 박스만 남긴다 (12/15 B안)
+    - 겹친 묶음의 최고 신뢰도 박스는 항상 남으므로 OK/NG/UNKNOWN 판정은 바뀌지 않는다
+    - 다른 클래스끼리는 비교하지 않는다"""
+    kept = []
+    for d in sorted(detections, key=lambda x: x["confidence"], reverse=True):  # 신뢰도 높은 순
+        x1, y1, x2, y2 = d["box"]
+        area_d = max(0, x2 - x1) * max(0, y2 - y1)
+        drop = False
+        for k in kept:
+            if k["class_id"] != d["class_id"]:
+                continue
+            kx1, ky1, kx2, ky2 = k["box"]
+            area_k = max(0, kx2 - kx1) * max(0, ky2 - ky1)
+            inter = max(0, min(x2, kx2) - max(x1, kx1)) * max(0, min(y2, ky2) - max(y1, ky1))
+            smaller = min(area_d, area_k)
+            if smaller > 0 and inter / smaller >= ratio:  # 작은 쪽이 큰 쪽 안에 ratio 이상
+                drop = True
+                break
+        if not drop:
+            kept.append(d)
+    return kept
 
 
 @app.get("/health")
@@ -102,6 +127,8 @@ def predict(file: UploadFile = File(...)):
             "confidence": round(conf, 4),
             "box": [round(v) for v in xyxy],         # 원본 이미지 px [x1, y1, x2, y2]
         })
+
+    detections = remove_contained(detections)  # 같은 자리 중복 박스 정리 (12/15)
 
     return {
         "status": "ok",
