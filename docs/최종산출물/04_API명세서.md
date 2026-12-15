@@ -449,9 +449,12 @@ images: [kimchi_001.jpg, kimchi_002.jpg, ...]
 {"error": {"code": "AI_SERVER_DOWN", "message": "AI 서버에 연결할 수 없습니다"}}
 ```
 
-| 🟨 <mark>📷 이미지 첨부</mark> |
+| 🟨 <mark>![F12 Network: POST /inspector/inspect/ 응답 — class_all.below_threshold](img/04_Network_inspect201.png)</mark> |
 | --- |
-| 🟨 파일: `images/04_Network_inspect201.png`<br>보여줄 것: F12 Network: `POST /inspector/inspect/` 201 응답(`class_all.below_threshold` 보이게)<br>가리기: 요청 헤더의 쿠키·`X-CSRFToken` 값, 김치 사진 |
+`already_inspected: false` = 새로 검사한 응답(201). 기준 미달 검출이 없어 `below_threshold`는 0.
+| --- |
+| 🟨 파일: `img/04_Network_inspect201.png`<br>보여줄 것: F12 Network: `POST /inspector/inspect/` 201 응답(`class_all.below_threshold` 보이게)<br>가리기: 요청 헤더의 쿠키·`X-CSRFToken` 값, 김치 사진 |
+| --- |
 
 ### API-05. `signup` — 회원가입 (`reg_account`)
 
@@ -569,9 +572,9 @@ DB에 저장하지 않는다. **로그인한 사람만** 부를 수 있다 (12/7
 
 ---
 
-| 🟨 <mark>📷 이미지 첨부</mark> |
+| 🟨 <mark>![JWT 발급 200 (토큰 값 가림)](img/04_JWT_token.png)</mark> |
 | --- |
-| 🟨 파일: `images/04_JWT_token.png`<br>보여줄 것: JWT 발급·토큰으로 API 호출 결과 (PC1 12/8 캡처 중 1장)<br>가리기: access·refresh 토큰 값 전부 |
+| 🟨 파일: `img/04_JWT_token.png`<br>보여줄 것: JWT 발급·토큰으로 API 호출 결과 (PC1 12/8 캡처 중 1장)<br>가리기: access·refresh 토큰 값 전부 |
 
 ## 6. 화면 → JS → API 연결
 
