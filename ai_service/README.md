@@ -96,6 +96,7 @@ uvicorn main:app --port 8001              # 127.0.0.1:8001 (외부에 열지 않
 | `IMGSZ` | 1920 | 교과 8 학습·평가 해상도와 같음 |
 | `CONF_MIN` | 0.10 | 이 값 미만 검출만 버린다. **판정 기준(threshold)이 아니다.** 판정은 Django가 한다 |
 | IoU (NMS) | 0.7 | Ultralytics 기본값 |
+| `CONTAIN_RATIO` | 0.8 | 같은 클래스에서 작은 박스가 큰 박스 안에 이 비율 이상 들어가면 신뢰도 낮은 쪽을 버린다(같은 자리 중복 박스 정리, 12/15). `1.01`이면 끔. 겹친 묶음의 최고 신뢰도 박스는 남으므로 판정은 안 바뀜 |
 | 장치 | 자동 | GPU가 있으면 GPU(cuda:0), 없으면 CPU |
 | `MODEL_KEY` | `kimchi_yolo_v4_1s` | DB `AIModel.model_key`와 같아야 한다. 모델을 바꾸면 둘 다 같이 바꾼다 |
 

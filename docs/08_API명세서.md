@@ -563,7 +563,7 @@ JS 함수 이름은 제안이다. id는 00·01 문서의 이름을 그대로 쓴
 | --- | --- |
 | 실행 | `uvicorn main:app --host 127.0.0.1 --port 8001`, 문서 `http://127.0.0.1:8001/docs` |
 | 가중치 | `model/subject8_kimchi_detection/models/final/final_best.pt` (Git 없음). 환경변수 `KIMCHI_MODEL_PATH`로 변경. 없으면 **더미 모드** |
-| 추론 설정 | 입력 해상도 `IMGSZ = 1920` (학습·평가와 같음), **`CONF_MIN = 0.10` 미만 검출만 버림** (판정 기준 0.5·0.20은 Django가 적용 — 병해 0.20도 이 범위 안이라 ai_service 수정 불필요) |
+| 추론 설정 | 입력 해상도 `IMGSZ = 1920` (학습·평가와 같음), **`CONF_MIN = 0.10` 미만 검출만 버림** (판정 기준 0.5·0.20은 Django가 적용 — 병해 0.20도 이 범위 안이라 ai_service 수정 불필요). 같은 클래스 포함 박스 정리: 작은 박스가 큰 박스 안에 80% 이상(`CONTAIN_RATIO`) 들어가면 신뢰도 높은 박스만 남김 (12/15, 판정 결과는 같음) |
 | 동시 처리 | 한 번에 1장 (lock). GPU가 있으면 자동 사용 |
 | 모델 키 | `MODEL_KEY = "kimchi_yolo_v1"` — DB AIModel seed(migration 0004)와 반드시 같아야 함. 다르면 Django가 502 `AI_BAD_RESPONSE` |
 | 설치 | torch 2.14.1, ultralytics 8.4.175, opencv (용량 큼) |
@@ -664,3 +664,4 @@ JS 함수 이름은 제안이다. id는 00·01 문서의 이름을 그대로 쓴
 | v0.4 | 2026-12-07 | 문서 이름 규칙 적용: 상단에 이름 규칙 표 추가, No 1~11 → API ID(API-01~API-11), FastAPI F1·F2 → AI-01·AI-02(기능 ID F-000과 겹치지 않게), 2절 표에 기능 ID 열 추가, 페이지 제목에 화면 ID(SCR-001·SCR-002), `class_all`에 U-11 부여, 본문의 "n번" 참조를 API ID로 변경 | 권지현 |
 | v0.5 | 2026-12-08 | **인증·API 결정 반영** (`api_spec_values_20261207.md`): 0절 결정 사항 신설(A안 세션+JWT, 10분 유지, JWT 주소, 로그인 실패 통일, U-6-1, health·predict 로그인 등), API-12 `token`·API-13 `token_refresh` 추가(엔드포인트 13개·path 12개), 5-0 인증 방식 표, 공통 오류에 405·409 `DUPLICATE_REQUEST` 추가, API-02 확장자·장치(🟡), API-03 본인 것만, API-04 `request_id`·409·주의 사항, API-09 DB 바로 집계·기간 규칙, 7절 FastAPI 설정(CONF_MIN 0.10, IMGSZ 1920, lock, mode·device, image_size), 예시 클래스 이름을 02 클래스표로, 상태 ⬜ → ✅(코드 구현 반영), 6절에 U-6-1·`pw_toggle_btn`·`result_text`, 체크리스트를 남은 결정으로 갱신, 코드 확인 목록·부록(김주한 님 문서 맞출 내용) 추가. 끝난 "다른 문서에서 같이 고칠 곳" 표 삭제 | 결정: 김주한·이동윤 / 정리: 권지현 |
 | v0.5.1 | 2026-12-08 | STEP 01 화면 확인 반영: U-9 `folder_open`(업로드)과 U-1 `main_img`(표시) 나눔(1절·API-02·6-1·6-2), 6-2에 `user_id`·`user_pw` → `username`·`password` 매핑, 체크리스트 9·11번 결정 | 권지현 |
+| v0.5.2 | 2026-12-15 | AI-01 추론 설정에 같은 클래스 포함 박스 정리(`CONTAIN_RATIO` 0.8) 추가 | 12/15 중복 박스 정리(B안) / 이동윤 |
