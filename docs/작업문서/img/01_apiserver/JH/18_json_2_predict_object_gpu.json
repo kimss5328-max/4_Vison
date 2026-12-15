@@ -1,0 +1,88 @@
+{
+  "status": "ok",
+  "model_key": "kimchi_yolo_v1",
+  "image_size": {
+    "width": 4848,
+    "height": 2704
+  },
+  "detections": [
+    {
+      "class_id": 0,
+      "label": "나뭇잎·종이류",
+      "confidence": 0.9634,
+      "box": [
+        2008,
+        2264,
+        2331,
+        2587
+      ]
+    },
+    {
+      "class_id": 0,
+      "label": "나뭇잎·종이류",
+      "confidence": 0.9576,
+      "box": [
+        2564,
+        478,
+        3084,
+        1125
+      ]
+    },
+    {
+      "class_id": 2,
+      "label": "나뭇가지류",
+      "confidence": 0.928,
+      "box": [
+        1413,
+        1100,
+        1537,
+        1281
+      ]
+    },
+    {
+      "class_id": 3,
+      "label": "벌레류",
+      "confidence": 0.8793,
+      "box": [
+        2928,
+        2378,
+        3034,
+        2452
+      ]
+    },
+    {
+      "class_id": 1,
+      "label": "플라스틱·돌·금속류",
+      "confidence": 0.8597,
+      "box": [
+        3374,
+        2121,
+        3509,
+        2385
+      ]
+    },
+    {
+      "class_id": 5,
+      "label": "병해·갈변",
+      "confidence": 0.8185,
+      "box": [
+        3133,
+        417,
+        3174,
+        469
+      ]
+    },
+    {
+      "class_id": 5,
+      "label": "병해·갈변",
+      "confidence": 0.1454,
+      "box": [
+        3111,
+        414,
+        3172,
+        472
+      ]
+    }
+  ],
+  "inference_ms": 46.3
+}
