@@ -37,11 +37,12 @@
   <!-- 왼쪽: U-9 업로드, U-5 이미지 목록 -->
   <section class="col-left">
     <label for="folder_open" class="btn">이미지 업로드</label>           <!-- U-9 -->
-    <input type="file" id="folder_open" webkitdirectory multiple hidden>
+    <input type="file" id="folder_open" accept="image/*" multiple hidden>  <!-- 폴더 선택 → 사진 선택: 선택 창에 파일 이름이 보임 (12/15) -->
     <p id="upload_msg" role="status"></p>
 
     <div class="card list-card">                                         <!-- U-5 -->
       <h2 class="panel-title">이미지 목록 <span id="img_count" class="count"></span></h2>  <!-- U-5 전체 장수 (12/14) -->
+      <input type="search" id="img_search" placeholder="파일명 검색" autocomplete="off">  <!-- U-5 검색 (12/15) -->
       <ul id="img_list"></ul>
       <div class="pager">                                                <!-- U-5 페이지 이동 (12/14) -->
         <button type="button" id="page_prev" disabled>이전</button>
@@ -72,6 +73,10 @@
     <div class="card inspect-card">
       <h2 class="panel-title">AI 검사</h2>
       <button type="button" id="ai_btn">AI 추론</button>                 <!-- U-2 -->
+      <div class="img-move">                                              <!-- U-2 아래 이전·다음 이미지 (12/15) -->
+        <button type="button" id="img_prev" title="이전 이미지" aria-label="이전 이미지" disabled>◀</button>
+        <button type="button" id="img_next" title="다음 이미지" aria-label="다음 이미지" disabled>▶</button>
+      </div>
 
       <div class="sec">                                                   <!-- U-8 -->
         <p class="sec-title">판정 결과</p>

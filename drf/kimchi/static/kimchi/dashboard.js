@@ -11,6 +11,8 @@ const dailyChart = document.getElementById("daily_chart");    // A-5
 const dailyEmpty = document.getElementById("daily_empty");
 const defectChart = document.getElementById("defect_chart");  // A-6
 const defectEmpty = document.getElementById("defect_empty");
+const dailyTip = document.getElementById("daily_tip");        // A-5 막대 설명 (12/15)
+const defectTip = document.getElementById("defect_tip");      // A-6 막대 설명 (12/15)
 
 const CHART_TEXT = "#c9c9d1";                                 // 그래프 글자색
 const CLASSES = [                                             // A-6 클래스 7개: 이름·색 고정
@@ -173,10 +175,10 @@ function showOpsStatus(ops) {
   addGroup("");
   addStatusRow("AI 서버", "", up ? "연결됨" : "연결 안 됨", up ? "ok" : "ng");
   addGroup("모델");
-  ops.models.forEach((m) => {
-    const active = m.status === "ACTIVE";
-    addStatusRow(m.model_key, m.version, m.status, active ? "ok" : "pending");
-  });
+  // 12/15: 지금 쓰는 모델(ACTIVE)만 표시. 예전 모델(INACTIVE)은 DB에만 남김
+  ops.models
+    .filter((m) => m.status === "ACTIVE")
+    .forEach((m) => addStatusRow(m.model_key, m.version, m.status, "ok"));
   // [12/10 Device 삭제] 장치 묶음은 표시하지 않는다
   // addGroup("장치");
   // ops.devices.forEach((d) => addStatusRow(d.device_code, "", d.device_type, "info"));
@@ -185,7 +187,8 @@ function showOpsStatus(ops) {
 
 // ---------- A-5·A-6 쌓은 막대 그래프 ----------
 // ghost = true 이면 기록이 없을 때 흐린 예시 모양 (숫자 없음)
-function drawBars(canvas, title, labels, series, ghost) {
+function drawBars(canvas, title, labels, series, ghost, unit) {   // unit: 막대 설명 단위 "건"·"개" (12/15)
+  canvas.segments = [];                                       // 막대 칸 위치 (마우스 설명용, 12/15)
   const W = canvas.clientWidth;                               // 화면에 보이는 크기 그대로 그림
   const H = canvas.clientHeight;
   canvas.width = W;
@@ -228,6 +231,9 @@ function drawBars(canvas, title, labels, series, ghost) {
       ctx.globalAlpha = ghost ? 0.18 : 1;
       ctx.fillStyle = s.color;
       ctx.fillRect(x, y - h, barW, h);
+      if (!ghost && s.values[i] > 0) {                        // 칸마다 이름·수 기억 (12/15)
+        canvas.segments.push({ x, y: y - h, w: barW, h, label, name: s.name, color: s.color, value: s.values[i], unit });
+      }
       y -= h;
     });
     ctx.globalAlpha = 1;
@@ -238,6 +244,35 @@ function drawBars(canvas, title, labels, series, ghost) {
     ctx.textAlign = "left";
   });
 }
+
+// ---------- A-5·A-6 막대에 마우스를 올리면 그 색의 이름·수 (12/15) ----------
+function showTip(canvas, tip, e) {
+  const r = canvas.getBoundingClientRect();
+  const mx = e.clientX - r.left;
+  const my = e.clientY - r.top;
+  const seg = (canvas.segments || []).find(
+    (s) => mx >= s.x && mx <= s.x + s.w && my >= s.y && my <= s.y + s.h
+  );
+  if (!seg) {
+    tip.hidden = true;
+    return;
+  }
+  tip.textContent = "";
+  const dot = document.createElement("span");
+  dot.className = "tip-dot";
+  dot.style.background = seg.color;
+  const text = document.createElement("span");
+  text.textContent = `${seg.label} · ${seg.name} ${seg.value}${seg.unit}`;
+  tip.append(dot, text);
+  tip.hidden = false;
+  const left = Math.min(mx + 14, r.width - tip.offsetWidth - 8);   // 오른쪽 끝을 넘지 않게
+  tip.style.left = `${Math.max(8, left)}px`;
+  tip.style.top = `${Math.max(8, my - tip.offsetHeight - 10)}px`;
+}
+dailyChart.addEventListener("mousemove", (e) => showTip(dailyChart, dailyTip, e));
+defectChart.addEventListener("mousemove", (e) => showTip(defectChart, defectTip, e));
+dailyChart.addEventListener("mouseleave", () => { dailyTip.hidden = true; });
+defectChart.addEventListener("mouseleave", () => { defectTip.hidden = true; });
 
 function exampleDates() {                                     // 예시 모양용: 오늘까지 7일
   const list = [];
@@ -258,7 +293,7 @@ function showDailyChart(days) {
     { name: "정상",     color: "#4ade80", values: pick("ok_count",      [5, 6, 5, 7, 6, 6, 5]) },
     { name: "불량",     color: "#fb7185", values: pick("ng_count",      [2, 2, 3, 2, 2, 3, 2]) },
     { name: "판정불가", color: "#71717a", values: pick("unknown_count", [1, 1, 1, 1, 1, 1, 1]) },
-  ], ghost);
+  ], ghost, "건");                                              // 막대 설명 단위 (12/15)
 }
 
 function showDefectChart(dates, rows) {
@@ -279,7 +314,7 @@ function showDefectChart(dates, rows) {
           return r ? r.detect_count : 0;
         }),
   }));
-  drawBars(defectChart, "불량 유형별 검출 현황 (최근 7일)", labels, series, ghost);
+  drawBars(defectChart, "불량 유형별 검출 현황 (최근 7일)", labels, series, ghost, "개");   // 막대 설명 단위 (12/15)
 }
 
 
