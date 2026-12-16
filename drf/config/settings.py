@@ -165,6 +165,10 @@ REST_FRAMEWORK = {
 # inspect 판정 기준: confidence ≥ 이 값이면 is_valid = True (08 API 5절 4번)
 INSPECT_THRESHOLD = float(os.getenv("INSPECT_THRESHOLD", "0.5"))
 
+# 죽은 검사 요청으로 보는 기준 시간(분). 비동기 전환으로 PENDING은 "큐에서 대기 중"이 되었다 (12/16)
+# 이 분을 넘긴 PENDING·RUNNING만 InspectionJob.fail_stale()이 FAILED로 정리한다
+INSPECT_STALE_MINUTES = int(os.getenv("INSPECT_STALE_MINUTES", "10"))
+
 
 def _parse_threshold_by_class(text):
     """클래스별 예외 기준 "5:0.20,3:0.40" → {5: 0.20, 3: 0.40} (12/9 결정)

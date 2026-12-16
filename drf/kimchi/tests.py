@@ -7,6 +7,7 @@ kimchi 테스트 — 이미지 목록 페이지네이션 (API-03, 12/10)
 """
 
 import tempfile   # 업로드 테스트용 임시 media 폴더 (12/15)
+from datetime import timedelta   # fail_stale 테스트 (12/16)
 import unittest.mock as mock   # 비동기 테스트: AI 서버·대기열 대신 (12/16)
 import uuid
 from pathlib import Path   # Lake 테스트 (12/16)
@@ -499,3 +500,61 @@ class LakePipelineTest(TestCase):
         from kimchi import silver
         with self.assertRaises(silver.BronzeNotReady):
             silver.build_silver(self.day, bronze_root=self.root / "none", root=self.root / "silver")
+
+
+class FailStaleTest(AsyncInspectBase):
+    """InspectionJob.fail_stale — 오래된 PENDING·RUNNING만 FAILED로 (12/16 비동기 개정)
+
+    비동기에서 PENDING은 "큐에서 대기 중", RUNNING은 "검사 중"이라 둘 다 정상 상태다.
+    기준 시간을 넘긴 것만 죽은 요청으로 본다.
+    """
+
+    def make_job(self, status, minutes_ago):
+        """status 상태로 minutes_ago분 전에 만들어진 Job 1건"""
+        job = InspectionJob.objects.create(
+            request_id=f"req-{uuid.uuid4()}", user=self.user,
+            image=self.make_image(), status=status,
+        )
+        # created_at은 auto_now_add라 만든 뒤에 직접 바꾼다
+        InspectionJob.objects.filter(pk=job.pk).update(
+            created_at=timezone.now() - timedelta(minutes=minutes_ago))
+        return job
+
+    def status_of(self, job):
+        return InspectionJob.objects.get(pk=job.pk).status
+
+    @override_settings(INSPECT_STALE_MINUTES=10)
+    def test_old_pending_fails(self):
+        """10분을 넘긴 PENDING은 FAILED (worker를 안 켰거나 큐가 죽은 경우)"""
+        job = self.make_job("PENDING", minutes_ago=11)
+        self.assertEqual(InspectionJob.fail_stale(), 1)
+        self.assertEqual(self.status_of(job), "FAILED")
+
+    @override_settings(INSPECT_STALE_MINUTES=10)
+    def test_old_running_fails(self):
+        """10분을 넘긴 RUNNING도 FAILED (worker가 검사 도중 죽은 경우) — 12/16 추가"""
+        job = self.make_job("RUNNING", minutes_ago=11)
+        self.assertEqual(InspectionJob.fail_stale(), 1)
+        self.assertEqual(self.status_of(job), "FAILED")
+
+    @override_settings(INSPECT_STALE_MINUTES=10)
+    def test_fresh_pending_survives(self):
+        """방금 들어온 PENDING은 그대로 둔다 (큐에서 기다리는 정상 요청)
+
+        12/16 이전에는 서버를 켤 때 minutes=0으로 불러 이것까지 FAILED가 됐다.
+        runserver는 코드를 고칠 때마다 재시작하므로 개발 중에 검사가 죽는 원인이었다.
+        """
+        pending = self.make_job("PENDING", minutes_ago=0)
+        running = self.make_job("RUNNING", minutes_ago=1)
+        self.assertEqual(InspectionJob.fail_stale(), 0)
+        self.assertEqual(self.status_of(pending), "PENDING")
+        self.assertEqual(self.status_of(running), "RUNNING")
+
+    @override_settings(INSPECT_STALE_MINUTES=10)
+    def test_finished_jobs_untouched(self):
+        """끝난 Job은 아무리 오래돼도 건드리지 않는다"""
+        success = self.make_job("SUCCESS", minutes_ago=600)
+        failed = self.make_job("FAILED", minutes_ago=600)
+        self.assertEqual(InspectionJob.fail_stale(), 0)
+        self.assertEqual(self.status_of(success), "SUCCESS")
+        self.assertEqual(self.status_of(failed), "FAILED")

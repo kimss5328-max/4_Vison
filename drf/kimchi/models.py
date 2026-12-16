@@ -15,6 +15,7 @@
 import uuid
 from datetime import timedelta
 
+from django.conf import settings as django_settings
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.db import models
 from django.db.models import Q
@@ -165,14 +166,30 @@ class InspectionJob(models.Model):
         ]
 
     @classmethod
-    def fail_stale(cls, minutes=1):
-        """오래된 PENDING을 FAILED로 바꾸고, 바꾼 건수를 돌려준다 (리뷰 3-1)
+    def fail_stale(cls, minutes=None):
+        """오래된 PENDING·RUNNING을 FAILED로 바꾸고, 바꾼 건수를 돌려준다 (리뷰 3-1, 12/16 개정)
 
-        AI 서버 호출 제한이 5초라서 minutes분 넘게 PENDING이면 죽은 요청이다.
-        서버를 켤 때는 minutes=0으로 부른다 (그 전에 만든 PENDING은 모두 죽은 요청).
+        12/16 비동기 전환으로 두 상태의 뜻이 바뀌었다.
+          PENDING = 큐에서 worker를 기다리는 중 (정상)
+          RUNNING = worker가 검사하는 중 (정상)
+        그래서 동기 때처럼 "PENDING이면 죽은 요청"으로 볼 수 없다. minutes분이 지나도
+        끝나지 않은 것만 죽은 요청으로 본다 (worker를 안 켰거나 도중에 죽은 경우).
+
+        minutes를 생략하면 settings.INSPECT_STALE_MINUTES (기본 10분, .env로 변경).
+        AI 추론은 200ms대라 10분이면 넉넉하다.
+
+        [한계] RUNNING이 된 시각 컬럼이 없어 created_at으로 잰다 (12/16 컬럼 추가 안 하기로 결정).
+               큐가 minutes분 넘게 밀리면 방금 시작한 RUNNING도 FAILED가 될 수 있다.
+               그래도 worker는 계속 돌아 끝나면 SUCCESS로 덮어쓰므로 결과는 남는다.
+        [한계] 서버를 켤 때만 부른다 (apps.py). 서버를 켠 채 worker만 죽으면 다음 재시작까지
+               RUNNING이 남는다. 주기 실행은 Celery beat가 필요해 오늘은 하지 않았다.
         """
+        if minutes is None:
+            minutes = django_settings.INSPECT_STALE_MINUTES
         cutoff = timezone.now() - timedelta(minutes=minutes)
-        return cls.objects.filter(status="PENDING", created_at__lte=cutoff).update(status="FAILED")
+        return cls.objects.filter(
+            status__in=["PENDING", "RUNNING"], created_at__lte=cutoff
+        ).update(status="FAILED")
 
 
 # =============================================================================
