@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: kimchi_db
       POSTGRES_USER: kimchi_user
-      POSTGRES_PASSWORD: kimchi1234
+      POSTGRES_PASSWORD: &{POSTGRES_PASSWORD}
     ports:
       - "5433:5432"
     volumes:
