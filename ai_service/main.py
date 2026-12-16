@@ -8,17 +8,22 @@
 - 가중치 파일이 없으면 더미 모드: 기존 더미와 같은 고정 결과를 돌려준다 (팀원이 가중치 없이도 Django 흐름을 테스트할 수 있게)
 - 가중치 경로는 환경변수 KIMCHI_MODEL_PATH로만 받는다. 없으면 더미 모드 (12/14 F-1)
 - 응답의 mode("yolo" / "dummy")로 실제 추론인지 더미인지 구분한다 (12/14 F-2)
+- 로그: 요청 헤더 X-Job-Id(= InspectionJob.id)를 받아 같은 job_id로 남긴다 (12/16 TODO 31, 규약 8-4)
+  형식 `시각 레벨 fastapi event job_id=… …`, event = model_ready·model_load_failed·predict_received·
+  predict_rejected·predict_dummy·predict_start(lock_wait_ms)·predict_end·predict_error. 이미지·토큰은 남기지 않는다
 
 실행: uvicorn main:app --port 8001   /   테스트: http://localhost:8001/docs
 """
 
+import logging
 import os
 import threading
+from time import perf_counter
 
 import cv2
 import numpy as np
 import torch
-from fastapi import FastAPI, File, UploadFile
+from fastapi import FastAPI, File, Header, UploadFile
 from fastapi.responses import JSONResponse
 from ultralytics import YOLO
 
@@ -31,6 +36,10 @@ CONF_MIN = 0.10               # 이 값 미만 검출만 버린다. 판정 기�
 CONTAIN_RATIO = 0.8           # 같은 클래스 작은 박스가 큰 박스 안에 이 비율 이상 들어가면 신뢰도 낮은 쪽 제거 (1.01이면 끔)
 DEVICE = "0" if torch.cuda.is_available() else "cpu"  # GPU가 있으면 GPU
 
+# (12/16) 로그 추가 — 규약 8-4 형식: 시각 레벨 component event key=value
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s fastapi %(message)s")
+log = logging.getLogger("kimchi_ai")
+
 app = FastAPI(title="kimchi ai_service")
 lock = threading.Lock()  # YOLO 모델은 동시에 두 요청이 쓰면 안 된다
 
@@ -39,16 +48,18 @@ model = None
 load_error = None
 if not MODEL_PATH:
     load_error = "KIMCHI_MODEL_PATH가 설정되지 않았습니다"
-    print(load_error, "→ 더미 모드로 실행합니다")
+    log.warning("model_load_failed mode=dummy error=%s", load_error)  # (12/16) print → 로그
 else:
     try:
+        load_started = perf_counter()  # (12/16)
         model = YOLO(MODEL_PATH)
         # 첫 요청만 느린 문제 방지 (Django timeout 5초): 빈 이미지로 한 번 미리 추론
         model.predict(np.zeros((640, 640, 3), dtype=np.uint8), imgsz=IMGSZ, device=DEVICE, verbose=False)
-        print(f"모델 로드 완료: {MODEL_PATH} / 장치: {'GPU' if DEVICE != 'cpu' else 'CPU'}")
+        log.info("model_ready model_key=%s device=%s load_ms=%.0f", MODEL_KEY,
+                 "GPU" if DEVICE != "cpu" else "CPU", (perf_counter() - load_started) * 1000)  # (12/16)
     except Exception as e:
         load_error = f"모델을 불러오지 못했습니다: {MODEL_PATH} ({e})"
-        print(load_error, "→ 더미 모드로 실행합니다")
+        log.warning("model_load_failed mode=dummy error=%s", load_error)  # (12/16) print → 로그
 
 
 # 가중치가 없을 때 돌려줄 고정 결과 (이전 더미 main.py와 같은 내용, 클래스 이름만 dataset.yaml 기준)
@@ -96,26 +107,36 @@ def health():
 
 
 @app.post("/predict")
-def predict(file: UploadFile = File(...)):
-    """이미지 1장을 YOLO로 추론해 검출 결과를 돌려준다"""
+def predict(file: UploadFile = File(...), x_job_id: str | None = Header(default=None)):
+    """이미지 1장을 YOLO로 추론해 검출 결과를 돌려준다
+    x_job_id: 요청 헤더 X-Job-Id (Django가 보내는 InspectionJob.id). 없으면 "-" (12/16)"""
+    job_id = x_job_id or "-"      # (12/16) 로그 식별값
+    started = perf_counter()      # (12/16) 요청 전체 시간
     data = file.file.read()
+    log.info("predict_received job_id=%s bytes=%d", job_id, len(data))  # (12/16)
     if not data:
+        log.warning("predict_rejected job_id=%s status=400 error=FILE_REQUIRED", job_id)  # (12/16)
         return error(400, "FILE_REQUIRED", "빈 파일입니다")
     image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if image is None:
+        log.warning("predict_rejected job_id=%s status=400 error=NOT_IMAGE", job_id)  # (12/16)
         return error(400, "NOT_IMAGE", "이미지로 읽을 수 없는 파일입니다")
     height, width = image.shape[:2]
 
     if model is None:  # 더미 모드
+        # (12/16) 더미 결과도 Django가 진짜처럼 저장하므로(08 #14) 로그로라도 드러나게 WARNING
+        log.warning("predict_dummy job_id=%s status=200", job_id)
         return {"status": "ok", "model_key": MODEL_KEY, "mode": "dummy",
                 "image_size": {"width": width, "height": height},
                 "detections": DUMMY_DETECTIONS, "inference_ms": 14.0}
 
     try:
+        waited = perf_counter()  # (12/16) lock 대기 시간 — 동시 요청이 몰리면 여기서 줄을 선다
         with lock:
+            log.info("predict_start job_id=%s lock_wait_ms=%.1f", job_id, (perf_counter() - waited) * 1000)
             result = model.predict(image, imgsz=IMGSZ, conf=CONF_MIN, device=DEVICE, verbose=False)[0]
-    except Exception as e:  # GPU 메모리 부족 등: 기본 500(글자) 대신 같은 오류 형식으로 (12/14)
-        print(f"추론 실패: {e}")
+    except Exception:  # GPU 메모리 부족 등: 기본 500(글자) 대신 같은 오류 형식으로 (12/14)
+        log.exception("predict_error job_id=%s status=500 error=INFERENCE_FAILED", job_id)  # (12/16) 원인까지
         return error(500, "INFERENCE_FAILED", "AI 추론 중 오류가 났습니다")
 
     detections = []
@@ -130,11 +151,14 @@ def predict(file: UploadFile = File(...)):
 
     detections = remove_contained(detections)  # 같은 자리 중복 박스 정리 (12/15)
 
+    inference_ms = round(result.speed["inference"], 1)
+    log.info("predict_end job_id=%s detections=%d inference_ms=%.1f duration_ms=%.1f status=200",
+             job_id, len(detections), inference_ms, (perf_counter() - started) * 1000)  # (12/16)
     return {
         "status": "ok",
         "model_key": MODEL_KEY,
         "mode": "yolo",
         "image_size": {"width": width, "height": height},
         "detections": detections,
-        "inference_ms": round(result.speed["inference"], 1),  # 모델 추론 시간만 (KPI 평균 추론 시간)
+        "inference_ms": inference_ms,  # 모델 추론 시간만 (KPI 평균 추론 시간)
     }
