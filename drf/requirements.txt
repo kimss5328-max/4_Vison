@@ -19,3 +19,5 @@ sqlparse==0.6.1
 typing-extensions==4.16.0
 tzdata==2026.6
 urllib3==2.8.0
+celery==5.7.0
+redis==8.2.1
