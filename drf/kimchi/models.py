@@ -149,7 +149,7 @@ class InspectionJob(models.Model):
     image = models.ForeignKey(UploadedImage, on_delete=models.PROTECT)  # image_id (FK) 검사 기록이 있는 이미지는 삭제 불가
     status = models.CharField(
         max_length=7,
-        choices=[("PENDING", "PENDING"), ("SUCCESS", "SUCCESS"), ("FAILED", "FAILED")],
+        choices=[("PENDING", "PENDING"), ("SUCCESS", "SUCCESS"), ("FAILED", "FAILED"), ("RUNNING", "RUNNING")],
         default="PENDING",
     )
     durations_ms = models.JSONField(null=True, blank=True)            # {"ai_http":420,"inference":14,"total":510}
@@ -159,7 +159,7 @@ class InspectionJob(models.Model):
         constraints = [
             # 6-2 CHECK: status는 PENDING, SUCCESS, FAILED 중 하나
             models.CheckConstraint(
-                condition=Q(status__in=["PENDING", "SUCCESS", "FAILED"]),
+                condition=Q(status__in=["PENDING", "SUCCESS", "FAILED", "RUNNING"]),
                 name="ck_job_status",
             ),
         ]
