@@ -81,6 +81,8 @@
       <div class="sec">                                                   <!-- U-8 -->
         <p class="sec-title">판정 결과</p>
         <p id="result_text" role="status">검사 대기</p>
+        <p id="job_state" class="badge pending" hidden></p>               <!-- U-8 상태 줄: 대기열·처리 중·걸린 시간 (12/16) -->
+        <button type="button" id="recheck_btn" hidden>결과 다시 확인</button> <!-- U-8 60초 넘으면만 보임 (12/16) -->
       </div>
 
       <div class="sec">                                                   <!-- U-7 -->

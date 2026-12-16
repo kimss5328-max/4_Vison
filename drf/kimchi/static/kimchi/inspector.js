@@ -28,12 +28,15 @@ const aiBtn = document.getElementById("ai_btn");             // U-2
 const resultText = document.getElementById("result_text");   // U-8
 const classList = document.getElementById("class_list");     // U-7
 const classAll = document.getElementById("class_all");       // U-11
+const jobState = document.getElementById("job_state");       // U-8 상태 줄 (12/16 비동기)
+const recheckBtn = document.getElementById("recheck_btn");   // U-8 결과 다시 확인 (12/16)
 
 let selectedImageId = null;   // 검사할 이미지 id
 let selectedLi = null;        // 목록에서 고른 줄
 let selectedImg = null;       // 목록에서 고른 이미지 정보 (12/15: 검사 후 판정을 여기에도 적음)
 let currentPage = 1;          // 지금 보고 있는 목록 페이지 (API-03 ?page=, 20장씩) (12/14)
 let totalPages = 1;
+const openJobs = new Map();   // 아직 결과를 못 받은 검사: image_id → {jobId, img, li, clickAt, acceptedAt, lastStatus, late} (12/16)
 
 function getCsrfToken() {
   return document.querySelector("[name=csrfmiddlewaretoken]").value;
@@ -279,6 +282,9 @@ imgPrev.addEventListener("click", () => moveImage(-1));      // ◀ (12/15)
 imgNext.addEventListener("click", () => moveImage(1));       // ▶ (12/15)
 
 function clearResult() {                                      // 다른 이미지를 고르면 결과 칸 비우기
+  resultText.className = "";                                  // (12/16) 늦어짐 노란색 지우기
+  hideJobState();                                             // (12/16)
+  recheckBtn.hidden = true;                                   // (12/16)
   classList.textContent = "";
   classAll.textContent = "-";
   aiImg.getContext("2d").clearRect(0, 0, aiImg.width, aiImg.height);
@@ -296,8 +302,13 @@ function selectImage(img, li) {
   li.classList.add("selected");
   updateMoveButtons();                                        // ◀ ▶ 상태 맞추기 (12/15)
 
+  const job = openJobs.get(img.id);                           // (12/16) 검사 중이거나 늦어진 이미지
   if (img.decision) {
     loadSavedResult(img.id);                                  // 검사한 이미지 → 저장된 결과 불러오기
+  } else if (job && job.late) {
+    showLate(job.lastStatus);                                 // 60초 넘은 검사 → 다시 확인 버튼 (12/16)
+  } else if (job) {
+    showWaiting(job.lastStatus, secondsSince(job.acceptedAt)); // 아직 기다리는 중 (12/16)
   } else {
     resultText.textContent = "검사 대기";
   }
@@ -326,6 +337,7 @@ async function loadSavedResult(imageId) {
 
 // ---------- U-9 이미지 업로드 (API-02) — 12/15: 폴더 선택 → 사진 선택 ----------
 const UPLOAD_FOLDER = "upload";   // 서버에 저장되는 폴더 이름 (12/15)
+const UPLOAD_MAX_FILES = 100;     // 한 번에 보낼 수 있는 장수 = Django DATA_UPLOAD_MAX_NUMBER_FILES 기본값 (12/16)
 async function uploadImages() {
   const files = folderOpen.files;
   if (files.length === 0) {
@@ -362,6 +374,13 @@ async function uploadImages() {
     return;                                                   // 서버에 보내지 않음
   }
 
+  // 100장 넘게 보내면 Django가 400(HTML)을 돌려줘서 "서버에 연결할 수 없습니다"로 보였음 → 보내기 전에 막기 (12/16)
+  if (newFiles.length > UPLOAD_MAX_FILES) {
+    uploadMsg.textContent = `한 번에 ${UPLOAD_MAX_FILES}장까지 올릴 수 있어요. 새 사진 ${newFiles.length}장을 나눠서 골라 주세요`;
+    folderOpen.value = "";
+    return;
+  }
+
   const fd = new FormData();
   fd.append("folder_name", folderName);
   for (const f of newFiles) fd.append("images", f);
@@ -396,18 +415,131 @@ async function uploadImages() {
 folderOpen.addEventListener("change", uploadImages);
 
 
+// ---------- U-8 상태 줄 · 화면 로그 (12/16 비동기) ----------
+// 상태 문구: PENDING = 큐에서 차례 기다림, RUNNING = worker가 검사 중
+const WAIT_TEXT = {
+  PENDING: { big: "검사 순서를 기다리는 중", small: "대기열", kind: "pending" },
+  RUNNING: { big: "이물검사 진행 중…", small: "처리 중", kind: "info" },
+};
+
+const msSince = (start) => Math.round((performance.now() - start) * 10) / 10;   // 밀리초, 소수 한 자리
+const secondsSince = (start) => Math.floor((performance.now() - start) / 1000);
+
+// 화면 로그 한 줄 (로그구조 1절 형식, 브라우저 콘솔에만). 토큰·쿠키는 넣지 않는다
+function logJs(event, { level = "INFO", ...fields }) {
+  const kst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().replace("Z", "+09:00");
+  console.log(JSON.stringify({ timestamp: kst, level, component: "js", event, ...fields }));
+}
+
+// 큰 글씨 한 줄 + (있으면) 작은 설명 한 줄
+function setResult(big, sub = "", cls = "") {
+  resultText.className = cls;
+  resultText.textContent = big;
+  if (sub) {
+    const span = document.createElement("span");
+    span.className = "sub";
+    span.textContent = sub;
+    resultText.appendChild(span);
+  }
+}
+
+function showJobState(text, kind) {                           // 판정 결과 아래 작은 배지
+  jobState.className = `badge ${kind}`;
+  jobState.textContent = text;
+  jobState.hidden = false;
+}
+
+function hideJobState() {
+  jobState.hidden = true;
+  jobState.textContent = "";
+}
+
+function showWaiting(status, sec) {                           // ① 대기 / ② 처리 중
+  const t = WAIT_TEXT[status] || WAIT_TEXT.PENDING;
+  setResult(t.big);
+  showJobState(`${t.small} · ${sec}초째`, t.kind);
+}
+
+function showLate(status) {                                   // ⑥ 60초 초과: 실패가 아니라 아직 처리 중
+  const t = WAIT_TEXT[status] || WAIT_TEXT.PENDING;
+  setResult("처리가 늦어지고 있어요", "결과가 나오면 저장돼요", "late");
+  showJobState(`${t.small} · 60초 넘음`, "unknown");
+  recheckBtn.hidden = false;
+}
+
 // 4-2 inspect_status를 1초마다 불러 검사가 끝나기를 기다린다 (12/16 비동기 전환)
-// 끝나면 응답 본문, 60초를 넘기거나 조회가 실패하면 null.
-// 60초를 넘겨도 서버는 계속 돌고 결과는 DB에 남는다 → 이미지를 다시 고르면 저장된 결과가 나온다.
-async function waitForResult(jobId, tries = 60, waitMs = 1000) {
+// done: 끝남(SUCCESS·FAILED) / timeout: 60번 물어봐도 아직 PENDING·RUNNING / error: 조회가 3번 연속 실패
+// 60초를 넘겨도 서버는 계속 돌고 결과는 DB에 남는다
+async function waitForResult(jobId, onWait, tries = 60, waitMs = 1000) {
+  let polls = 0;
+  let fails = 0;
+  let last = "PENDING";
   for (let i = 0; i < tries; i++) {
     await new Promise((r) => setTimeout(r, waitMs));
-    const res = await fetch(`/inspector/inspect/${jobId}/`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data.status !== "PENDING" && data.status !== "RUNNING") return data;
+    polls++;
+    try {
+      const res = await fetch(`/inspector/inspect/${jobId}/`);
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
+        return { kind: "error", polls, last };               // 로그인 만료·남의 job → 다시 물어도 같음
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      fails = 0;
+      if (data.status === "PENDING" || data.status === "RUNNING") {
+        last = data.status;
+        onWait(last);
+        continue;
+      }
+      return { kind: "done", data, polls };
+    } catch (e) {
+      fails++;                                                // 네트워크가 잠깐 끊긴 것일 수 있음 (12/16)
+      if (fails >= 3) return { kind: "error", polls, last };
+    }
   }
-  return null;
+  return { kind: "timeout", polls, last };
+}
+
+// 접수된 검사 1건을 끝까지 따라간다 (AI 추론 버튼, 결과 다시 확인 버튼이 같이 씀)
+async function followJob(job) {
+  const isShown = () => job.img.id === selectedImageId;       // 그 사이 다른 이미지를 골랐으면 화면은 그대로 (12/15)
+  openJobs.set(job.img.id, job);
+  recheckBtn.hidden = true;
+
+  const r = await waitForResult(job.jobId, (status) => {
+    job.lastStatus = status;
+    if (isShown()) showWaiting(status, secondsSince(job.acceptedAt));
+  });
+
+  if (r.kind !== "done") {                                    // ⑥ 아직 안 끝남 → 실패로 표시하지 않음
+    job.late = true;
+    job.lastStatus = r.last;
+    logJs("poll_timeout", { level: "WARNING", job_id: job.jobId, status: r.last, polls: r.polls,
+                            duration_ms: msSince(job.clickAt) });
+    if (isShown()) showLate(r.last);
+    return;
+  }
+
+  openJobs.delete(job.img.id);
+  const data = r.data;
+  logJs("poll_done", { job_id: job.jobId, status: data.status, polls: r.polls, duration_ms: msSince(job.acceptedAt) });
+
+  if (data.status === "FAILED") {                             // ④ 실패는 실패로. 판정(NG)으로 바꾸지 않음
+    if (isShown()) {
+      setResult("검사 실패", data.error.message);
+      showJobState("판정은 저장되지 않았어요", "pending");
+      logJs("rendered", { job_id: job.jobId, status: "FAILED", duration_ms: msSince(job.clickAt) });
+    }
+    return;
+  }
+
+  job.img.decision = data.decision;                           // 목록이 기억하는 판정도 바꿈 (12/15)
+  if (job.li && job.li.isConnected) setBadge(job.li.querySelector(".badge"), data.decision);
+  if (isShown()) {                                            // ③ 완료
+    resultText.className = "";
+    showResult(data);
+    showJobState(`걸린 시간 ${(msSince(job.clickAt) / 1000).toFixed(1)}초`, "pending");
+    logJs("rendered", { job_id: job.jobId, status: "SUCCESS", duration_ms: msSince(job.clickAt) });
+  }
 }
 
 // ---------- U-2 AI 추론 (API-04) → U-8, U-7, U-11, U-4 ----------
@@ -418,47 +550,70 @@ async function runInspect() {
   }
   const img = selectedImg;                                     // 검사하는 동안 다른 이미지를 골라도 헷갈리지 않게 (12/15)
   const li = selectedLi;                                      // (12/15)
+  const clickAt = performance.now();                          // 화면 로그: 클릭 시각 (12/16)
   aiBtn.disabled = true;
-  resultText.textContent = "이물검사 진행 중…";
+  recheckBtn.hidden = true;
+  hideJobState();
+  setResult("이물검사 진행 중…");
   try {
     const res = await fetch("/inspector/inspect/", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrfToken() },
       body: JSON.stringify({ image_id: img.id, request_id: crypto.randomUUID() }),   // 버튼 누른 순간의 이미지 (12/15)
     });
-    let data = await res.json();
-    if (!res.ok) {
+    const data = await res.json();
+
+    if (!res.ok) {                                            // ⑤ 503 접수 실패 등
+      logJs("inspect_error", { level: "ERROR", http: res.status, error_code: data.error?.code,
+                               duration_ms: msSince(clickAt) });
       if (img.id !== selectedImageId) return;                 // 그 사이 다른 이미지를 골랐으면 문구를 덮지 않음 (12/15)
-      const prefix = res.status >= 502 ? "검사 실패: " : "";   // AI 서버 문제는 NG가 아니라 검사 실패
-      resultText.textContent = prefix + data.error.message;
+      if (res.status >= 502) {                                // 서버 문제는 NG가 아니라 검사 실패
+        setResult("검사 실패", data.error.message);
+        showJobState(data.error.code === "QUEUE_UNAVAILABLE" ? "접수되지 않았어요" : "판정은 저장되지 않았어요",
+                     "pending");
+      } else {
+        setResult(data.error.message);
+      }
       return;
     }
 
-    // 202 = 접수만 된 상태 (12/16 비동기 전환). 검사가 끝날 때까지 상태를 물어본다.
-    if (res.status === 202) {
-      resultText.textContent = "이물검사 진행 중… (검사 대기)";
-      data = await waitForResult(data.job_id);
-      if (img.id !== selectedImageId) return;                 // 그 사이 다른 이미지를 골랐으면 문구를 덮지 않음
-      if (data === null) {
-        resultText.textContent = "검사 실패: 결과를 받지 못했습니다. 잠시 후 이미지를 다시 골라 주세요";
-        return;
-      }
-      if (data.status === "FAILED") {
-        resultText.textContent = "검사 실패: " + data.error.message;
-        return;
-      }
+    if (res.status === 202) {                                 // 접수만 된 상태 → 결과를 따라간다 (12/16)
+      const acceptedAt = performance.now();
+      logJs("inspect_accepted", { job_id: data.job_id, http: 202, duration_ms: msSince(clickAt) });
+      if (img.id === selectedImageId) showWaiting("PENDING", 0);
+      await followJob({ jobId: data.job_id, img, li, clickAt, acceptedAt, lastStatus: "PENDING", late: false });
+      return;
     }
 
-    img.decision = data.decision;                             // 목록이 기억하는 판정도 바꿈 → 다시 골라도 저장된 결과가 나옴 (12/15)
-    setBadge(li.querySelector(".badge"), data.decision);      // 목록 배지도 바꾸기
-    if (img.id === selectedImageId) showResult(data);         // 그 사이 다른 이미지를 골랐으면 화면은 그대로 (12/15)
+    // 200 = 이미 검사한 이미지 → 저장된 결과
+    img.decision = data.decision;
+    setBadge(li.querySelector(".badge"), data.decision);
+    if (img.id === selectedImageId) showResult(data);
   } catch (e) {
-    resultText.textContent = "검사 실패: 서버에 연결할 수 없습니다";
+    logJs("inspect_error", { level: "ERROR", http: 0, error_code: "NETWORK", duration_ms: msSince(clickAt) });
+    if (img.id === selectedImageId) setResult("검사 실패", "서버에 연결할 수 없습니다");
   } finally {
     aiBtn.disabled = false;
   }
 }
 aiBtn.addEventListener("click", runInspect);
+
+// ⑥ 결과 다시 확인: 같은 job_id로 다시 조회만 한다. 새 검사를 만들지 않음 (12/16)
+async function recheckResult() {
+  const job = openJobs.get(selectedImageId);
+  if (!job) return;
+  job.late = false;
+  aiBtn.disabled = true;
+  recheckBtn.disabled = true;
+  showWaiting(job.lastStatus, secondsSince(job.acceptedAt));
+  try {
+    await followJob(job);
+  } finally {
+    aiBtn.disabled = false;
+    recheckBtn.disabled = false;
+  }
+}
+recheckBtn.addEventListener("click", recheckResult);
 
 function showResult(data) {
   showDecision(data.decision);                                // U-8

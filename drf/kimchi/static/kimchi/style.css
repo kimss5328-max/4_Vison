@@ -125,6 +125,11 @@ input {
 #result_text .ok { color: #4ade80; }
 #result_text .ng { color: #fb7185; }
 #result_text .unknown { color: #facc15; }
+#result_text.late { color: #facc15; }                    /* U-8 60초 넘음 (12/16) */
+#result_text .sub { display: block; margin-top: 4px; font-size: 14px; font-weight: 400; color: #d6d6de; }   /* (12/16) */
+#job_state { margin-top: 8px; min-width: 0; }            /* U-8 상태 줄 (12/16) */
+#recheck_btn { display: block; margin-top: 8px; padding: 6px 14px; font-size: 13px; background: transparent; color: #c4b5fd; }   /* (12/16) */
+#recheck_btn:hover { background: rgba(139,92,246,.15); }
 #class_list li.below { color: #8b8b95; }                 /* U-7 기준 미달 줄은 회색 (12/15) */
 #class_list li.below b { font-weight: 500; }            /* (12/15) */
 #class_list { list-style: none; margin: 0; padding: 0; max-height: 30vh; overflow-y: auto; }
