@@ -219,6 +219,11 @@ SIMPLE_JWT = {
 CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://127.0.0.1:6379/0")
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TIMEZONE = TIME_ZONE
+# worker 동시 처리 수 (12/16 11회차). 지정하지 않으면 CPU 수(이 PC에서 20)만큼 뜨는데,
+# AI 서버는 한 번에 1장만 처리하고 Django는 5초까지만 기다려서 여러 장을 한꺼번에 검사하면
+# AI 서버 앞에 줄이 생겨 FAILED가 날 수 있다. 2로 두면 나머지는 Redis 큐에서 기다린다
+# (시간 제한 없음, 10분이 넘으면 fail_stale이 정리). 호스트·Docker 모두 적용, .env로 변경.
+CELERY_WORKER_CONCURRENCY = int(os.getenv("CELERY_WORKER_CONCURRENCY", "2"))
 
 LOGGING = {
     "version": 1,
