@@ -396,6 +396,20 @@ async function uploadImages() {
 folderOpen.addEventListener("change", uploadImages);
 
 
+// 4-2 inspect_status를 1초마다 불러 검사가 끝나기를 기다린다 (12/16 비동기 전환)
+// 끝나면 응답 본문, 60초를 넘기거나 조회가 실패하면 null.
+// 60초를 넘겨도 서버는 계속 돌고 결과는 DB에 남는다 → 이미지를 다시 고르면 저장된 결과가 나온다.
+async function waitForResult(jobId, tries = 60, waitMs = 1000) {
+  for (let i = 0; i < tries; i++) {
+    await new Promise((r) => setTimeout(r, waitMs));
+    const res = await fetch(`/inspector/inspect/${jobId}/`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.status !== "PENDING" && data.status !== "RUNNING") return data;
+  }
+  return null;
+}
+
 // ---------- U-2 AI 추론 (API-04) → U-8, U-7, U-11, U-4 ----------
 async function runInspect() {
   if (!selectedImageId) {
@@ -412,13 +426,29 @@ async function runInspect() {
       headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrfToken() },
       body: JSON.stringify({ image_id: img.id, request_id: crypto.randomUUID() }),   // 버튼 누른 순간의 이미지 (12/15)
     });
-    const data = await res.json();
+    let data = await res.json();
     if (!res.ok) {
       if (img.id !== selectedImageId) return;                 // 그 사이 다른 이미지를 골랐으면 문구를 덮지 않음 (12/15)
       const prefix = res.status >= 502 ? "검사 실패: " : "";   // AI 서버 문제는 NG가 아니라 검사 실패
       resultText.textContent = prefix + data.error.message;
       return;
     }
+
+    // 202 = 접수만 된 상태 (12/16 비동기 전환). 검사가 끝날 때까지 상태를 물어본다.
+    if (res.status === 202) {
+      resultText.textContent = "이물검사 진행 중… (검사 대기)";
+      data = await waitForResult(data.job_id);
+      if (img.id !== selectedImageId) return;                 // 그 사이 다른 이미지를 골랐으면 문구를 덮지 않음
+      if (data === null) {
+        resultText.textContent = "검사 실패: 결과를 받지 못했습니다. 잠시 후 이미지를 다시 골라 주세요";
+        return;
+      }
+      if (data.status === "FAILED") {
+        resultText.textContent = "검사 실패: " + data.error.message;
+        return;
+      }
+    }
+
     img.decision = data.decision;                             // 목록이 기억하는 판정도 바꿈 → 다시 골라도 저장된 결과가 나옴 (12/15)
     setBadge(li.querySelector(".badge"), data.decision);      // 목록 배지도 바꾸기
     if (img.id === selectedImageId) showResult(data);         // 그 사이 다른 이미지를 골랐으면 화면은 그대로 (12/15)
