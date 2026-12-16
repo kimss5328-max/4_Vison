@@ -1,0 +1,22 @@
+{
+  "status": "ok",
+  "model_key": "kimchi_yolo_v1",
+  "image_size": {
+    "width": 4848,
+    "height": 2704
+  },
+  "detections": [
+    {
+      "class_id": 2,
+      "label": "나뭇가지류",
+      "confidence": 0.1826,
+      "box": [
+        1442,
+        1932,
+        1642,
+        2041
+      ]
+    }
+  ],
+  "inference_ms": 13.1
+}

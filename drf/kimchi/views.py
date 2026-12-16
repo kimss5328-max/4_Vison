@@ -173,7 +173,8 @@ class ImageView(APIView):
         })
 
     def post(self, request):
-        """2 upload_images: 폴더 이미지를 media/inspector/YYYY/MM/DD/에 저장하고 1장마다 1줄 저장"""
+        """2 upload_images: 폴더 이미지를 media/inspector/YYYY/MM/DD/에 저장하고 1장마다 1줄 저장
+        12/15: 내가 이미 올린 파일명은 폴더와 상관없이 건너뛴다 (skipped에 개수·이름)"""
         files = request.FILES.getlist("images")
         if not files:
             raise ApiError(400, "FILE_REQUIRED", "form-data의 images 필드에 이미지를 넣어 주세요")
@@ -191,12 +192,21 @@ class ImageView(APIView):
             if ext not in IMAGE_EXTENSIONS or not (f.content_type or "").startswith("image/"):
                 raise ApiError(400, "NOT_IMAGE", f"이미지 파일이 아닙니다: {f.name}")
 
+        # 서버 중복 확인 (12/15): 화면을 거치지 않거나 창 두 개에서 올려도 같은 파일명은 한 번만 저장
+        names = [os.path.basename(f.name)[:200] for f in files]
+        seen = set(UploadedImage.objects.filter(user=request.user, original_name__in=names)
+                   .values_list("original_name", flat=True))      # 이미 올린 파일명 (12/15)
+        skipped_names = []                                        # (12/15)
+
         # 저장 폴더를 여기서 정한다 (models.py upload_to는 그대로 둠)
         day_dir = timezone.localdate().strftime("inspector/%Y/%m/%d")
         with transaction.atomic():
             saved = []
-            for f in files:
-                name = os.path.basename(f.name)[:200]
+            for f, name in zip(files, names):
+                if name in seen:                                  # 이미 있거나, 이번 요청 안에서 두 번째 → 건너뜀 (12/15)
+                    skipped_names.append(name)
+                    continue
+                seen.add(name)                                    # (12/15)
                 stored_path = default_storage.save(f"{day_dir}/{name}", f)  # 이름이 겹치면 뒤에 문자가 붙음
                 saved.append(UploadedImage.objects.create(
                     user=request.user,
@@ -207,7 +217,10 @@ class ImageView(APIView):
                 ))
 
         data = UploadedImageSerializer(saved, many=True).data
-        return Response({"count": len(data), "images": data}, status=status.HTTP_201_CREATED)
+        # 새로 저장한 게 있으면 201, 전부 건너뛰었으면 200 (12/15)
+        code = status.HTTP_201_CREATED if saved else status.HTTP_200_OK
+        return Response({"count": len(data), "skipped": len(skipped_names),          # skipped 추가 (12/15)
+                         "skipped_names": skipped_names, "images": data}, status=code)
 
 
 # =============================================================================
@@ -264,7 +277,8 @@ def _decide(detections):
 
 
 def _inspect_response(event, already_inspected):
-    """inspect 응답 (201·200 형식 같음)"""
+    """inspect 응답 (201·200 형식 같음)
+    class_all: 기준 넘은 개수(total) + 기준 미달 개수(below_threshold) + 판정별 문구 (12/15 U-11)"""
     data = {"already_inspected": already_inspected}
     data.update(InferenceEventSerializer(event).data)
 
@@ -275,10 +289,16 @@ def _inspect_response(event, already_inspected):
         for (class_id, label), n in sorted(counts.items())
     ]
     total = len(valid)
-    data["class_all"] = {
-        "total": total,
-        "message": f"이물 {total}개가 검출되었습니다" if total else "이물이 없습니다",
-    }
+    below = len(data["detections"]) - total     # 0.10 이상 ~ 기준 미만 (화면에는 회색 점선) (12/15)
+    if total:                                    # NG
+        message = f"이물 {total}개가 검출되었습니다"
+        if below:
+            message += f" (기준 미달 {below}개)"
+    elif below:                                  # UNKNOWN
+        message = f"기준 미달 검출 {below}개 — 확인이 필요합니다"
+    else:                                        # OK
+        message = "이물이 없습니다"
+    data["class_all"] = {"total": total, "below_threshold": below, "message": message}   # below_threshold 키 추가 (12/15)
     return data
 
 

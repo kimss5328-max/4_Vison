@@ -66,6 +66,7 @@ input {
 /* 6. SCR-001 사용자 페이지: 왼쪽 | 가운데 | 오른쪽, 헤더 아래 한 화면 */
 .inspector {
   height: calc(100vh - 64px); display: grid; grid-template-columns: 220px 1fr 250px;
+  grid-template-rows: minmax(0, 1fr);   /* 12/15: 목록이 길어도 창 높이 안에 (페이지 버튼이 화면 밖으로 밀리지 않게) */
   gap: 12px; padding: 12px 16px;
 }
 .col-left, .col-right { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
@@ -96,6 +97,14 @@ input {
 .pager button:disabled { cursor: default; opacity: 0.35; }
 #page_info { font-size: 13px; color: #d6d6de; }
 
+/* U-5 검색 (12/15) */
+#img_search { width: 100%; margin-bottom: 8px; padding: 7px 10px; font-size: 13px; }
+
+/* U-2 아래 이전·다음 이미지 (12/15): 작은 ◀ ▶ 버튼을 AI 추론 버튼 왼쪽·오른쪽 끝에 */
+.img-move { display: flex; justify-content: space-between; margin-top: -8px; }
+.img-move button { width: 40px; height: 28px; padding: 0; font-size: 12px; border-radius: 8px; }
+.img-move button:disabled { cursor: default; opacity: 0.35; }
+
 /* U-1·U-4: 카드 안에서 가로·세로 가운데 */
 .col-center { min-height: 0; }
 .center-card { height: 100%; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px; }
@@ -116,6 +125,8 @@ input {
 #result_text .ok { color: #4ade80; }
 #result_text .ng { color: #fb7185; }
 #result_text .unknown { color: #facc15; }
+#class_list li.below { color: #8b8b95; }                 /* U-7 기준 미달 줄은 회색 (12/15) */
+#class_list li.below b { font-weight: 500; }            /* (12/15) */
 #class_list { list-style: none; margin: 0; padding: 0; max-height: 30vh; overflow-y: auto; }
 #class_list li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #1f1f27; color: #d6d6de; font-size: 14px; }
 #class_all { color: #d6d6de; font-size: 14px; }
@@ -153,6 +164,15 @@ input {
   background: #15151b; border: 1px solid #26262f; border-radius: 18px;
 }
 .chart-box canvas { display: block; width: 100%; height: 100%; }
+/* A-5·A-6 막대 설명 (12/15): 마우스를 올린 칸의 이름·수 */
+.chart-tip {
+  position: absolute; z-index: 2; pointer-events: none; white-space: nowrap;
+  display: flex; align-items: center; gap: 6px;
+  background: #0f0f14; border: 1px solid #3a3a46; border-radius: 8px;
+  padding: 6px 10px; font-size: 13px; color: #f4f4f5;
+}
+.chart-tip[hidden] { display: none; }
+.tip-dot { width: 10px; height: 10px; border-radius: 2px; flex: none; }
 .chart-empty {
   position: absolute; left: 50%; top: 55%; transform: translate(-50%, -50%);
   background: #1c1c23; border: 1px solid #2a2a33; color: #a1a1aa;

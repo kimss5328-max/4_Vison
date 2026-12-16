@@ -47,18 +47,16 @@ python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 | 학습 환경 | Python 3.10.12 / PyTorch 2.14.1+cu130 / Ultralytics 8.4.190. 이 서버의 8.4.175에서도 로드·추론 확인 |
 | 받는 법 | GitHub에 없다 (`.gitignore`의 `*.pt`, NDA). 모델 담당에게 USB나 공유 드라이브로 받는다 |
 
-가중치 경로는 실행할 때 환경변수로 지정한다 (방법 1). 지정하지 않으면 코드 기본 경로(방법 2)를 찾는다.
+가중치 경로는 **환경변수 `KIMCHI_MODEL_PATH`로만** 지정한다 (12/14 F-1). 코드 안에 기본 경로는 없다. 지정하지 않으면 서버는 켜지지만 **더미 모드**가 된다 (4절).
 
 ```bash
-# 방법 1 (권장): 받은 위치를 그대로 지정
+# 받은 위치를 그대로 지정
 M=/mnt/c/Users/<사용자>/Downloads/<압축 푼 폴더>/handoff_v4_1s/kimchi_yolo_v4_1s.pt
-sha256sum $M
+sha256sum $M                                   # 1f26132663c0로 시작하는지 확인
 KIMCHI_MODEL_PATH=$M uvicorn main:app --port 8001
-
-# 방법 2: 코드 기본 경로에 복사 (파일 이름을 final_best.pt로 바꿔야 함)
-mkdir -p ~/4_Vison/model/subject8_kimchi_detection/models/final
-cp $M ~/4_Vison/model/subject8_kimchi_detection/models/final/final_best.pt
 ```
+
+- ~~방법 2: 코드 기본 경로(`models/final/final_best.pt`)에 복사~~ → 12/14부터 없음. 예전 `final_best.pt`가 v4_1s 이름으로 저장되는 것을 막기 위해 기본 경로를 지웠다.
 
 - 방법 2는 파일 이름만 보고 어떤 모델인지 알 수 없으므로, 서버 로그의 경로와 `sha256sum`으로 확인한다.
 
@@ -67,7 +65,7 @@ cp $M ~/4_Vison/model/subject8_kimchi_detection/models/final/final_best.pt
 ```bash
 cd ~/4_Vison/ai_service
 source .venv/bin/activate
-uvicorn main:app --port 8001              # 127.0.0.1:8001 (외부에 열지 않음)
+KIMCHI_MODEL_PATH=$M uvicorn main:app --port 8001   # 127.0.0.1:8001 (외부에 열지 않음). $M은 3절
 ```
 
 | 확인 | 주소 | 기대 결과 |
@@ -80,7 +78,9 @@ uvicorn main:app --port 8001              # 127.0.0.1:8001 (외부에 열지 않
 | mode | 조건 | 동작 |
 | --- | --- | --- |
 | `yolo` | 가중치 파일이 있음 | 실제 YOLO 추론. 서버 시작 때 모델을 한 번 불러오고 워밍업 추론을 한다 |
-| `dummy` | 가중치 파일이 없음 | 고정 결과 3개를 돌려준다. 가중치 없이도 Django 흐름을 테스트할 수 있다 |
+| `dummy` | `KIMCHI_MODEL_PATH`가 없거나 가중치를 읽지 못함 | 고정 결과 3개를 돌려준다. 가중치 없이도 Django 흐름을 테스트할 수 있다 |
+
+> ⚠ 더미 결과도 `model_key`가 `kimchi_yolo_v4_1s`로 나가서, Django가 **진짜 결과처럼 DB에 저장**한다 (Django는 `mode`를 보지 않음, 08 체크리스트 #14 [미정]). 12/14 재현: 환경변수 없이 켜고 검사 → 201 NG, 검출 3개가 저장됨. **시연·점검 전에 `/health`가 `"mode": "yolo"`인지 먼저 확인한다.**
 
 서버를 켤 때 터미널에 둘 중 하나가 나온다.
 
@@ -96,6 +96,7 @@ uvicorn main:app --port 8001              # 127.0.0.1:8001 (외부에 열지 않
 | `IMGSZ` | 1920 | 교과 8 학습·평가 해상도와 같음 |
 | `CONF_MIN` | 0.10 | 이 값 미만 검출만 버린다. **판정 기준(threshold)이 아니다.** 판정은 Django가 한다 |
 | IoU (NMS) | 0.7 | Ultralytics 기본값 |
+| `CONTAIN_RATIO` | 0.8 | 같은 클래스에서 작은 박스가 큰 박스 안에 이 비율 이상 들어가면 신뢰도 낮은 쪽을 버린다(같은 자리 중복 박스 정리, 12/15). `1.01`이면 끔. 겹친 묶음의 최고 신뢰도 박스는 남으므로 판정은 안 바뀜 |
 | 장치 | 자동 | GPU가 있으면 GPU(cuda:0), 없으면 CPU |
 | `MODEL_KEY` | `kimchi_yolo_v4_1s` | DB `AIModel.model_key`와 같아야 한다. 모델을 바꾸면 둘 다 같이 바꾼다 |
 
@@ -109,8 +110,20 @@ uvicorn main:app --port 8001              # 127.0.0.1:8001 (외부에 열지 않
 
 | ID | 메서드·경로 | 요청 | 성공 응답 |
 | --- | --- | --- | --- |
-| AI-01 | `POST /predict` | form-data `file` (이미지 1장) | `status`, `model_key`, `image_size`, `detections[]`, `inference_ms` |
+| AI-01 | `POST /predict` | form-data `file` (이미지 1장) | `status`, `model_key`, `mode`, `image_size`, `detections[]`, `inference_ms` |
 | AI-02 | `GET /health` | 없음 | `status`, `model_key`, `mode`, (`yolo`일 때) `device` |
+
+오류는 `{"error": {"code", "message"}}` 형식이다. Django를 거치면 아래처럼 바뀐다 (`drf/ai_gateway/services.py`).
+
+| 상황 | AI 서버 응답 | Django 응답 (화면·장치가 받는 것) |
+| --- | --- | --- |
+| 이미지로 읽을 수 없음 | 400 `NOT_IMAGE` | 502 `AI_BAD_RESPONSE` "AI 서버 오류 응답 (HTTP 400 NOT_IMAGE)" |
+| 추론 중 예외 (GPU 메모리 부족 등) | 500 `INFERENCE_FAILED` | 502 `AI_BAD_RESPONSE` "AI 서버 오류 응답 (HTTP 500 INFERENCE_FAILED)" |
+| AI 서버가 꺼져 있음 | — | 503 `AI_SERVER_DOWN` |
+| `/predict`가 5초 안에 응답 없음 | — | 504 `AI_TIMEOUT` "5초 안에…" |
+| `/health`가 2초 안에 응답 없음 | — | 504 `AI_TIMEOUT` "2초 안에…" (관리자 통계가 오래 멈추지 않게, 12/14 A-1) |
+| 그 밖의 요청 오류 (잘못된 주소 등) | — | 502 `AI_BAD_RESPONSE` "AI 서버 요청에 실패했습니다" |
+| Django를 로그인 없이 부름 (`/api/ai/*`) | — | 401 `LOGIN_REQUIRED` |
 
 ## 7. 문제 해결
 
@@ -119,7 +132,9 @@ uvicorn main:app --port 8001              # 127.0.0.1:8001 (외부에 열지 않
 | `address already in use` (8001) | 다른 프로그램이 8001 사용 | `docker ps`로 8001을 쓰는 컨테이너를 찾아 `docker stop 이름`. 컨테이너가 아니면 `sudo ss -ltnp \| grep 8001` |
 | `'&&' 토큰은 ... 올바른 문 구분 기호가 아닙니다`, `source`를 찾을 수 없음 | PowerShell에서 실행함 | `wsl` 입력 후 다시 실행 |
 | `torch.cuda.is_available()` = False | GPU 드라이버 또는 CPU용 torch | Windows에서 `nvidia-smi` 확인, `torch.__version__`에 `+cpu`가 있는지 확인 |
-| `/health`의 `mode`가 `dummy` | 가중치 파일을 못 찾음 | 서버 로그의 경로 확인 → `KIMCHI_MODEL_PATH` 지정 후 재시작 (3절) |
+| `/health`의 `mode`가 `dummy` | `KIMCHI_MODEL_PATH`를 안 넣었거나 가중치를 못 읽음 | 서버 로그의 경로 확인 → `KIMCHI_MODEL_PATH` 지정 후 재시작 (3절) |
+| 검사 결과가 매번 같은 3개 | 더미 모드 (위와 같음). 이 결과도 DB에 저장된다 | AI 서버 재시작 후, 더미로 저장된 기록은 팀에 알림 |
+| Django 검사 시 502 "(HTTP 500 INFERENCE_FAILED)" | 추론 중 예외 (GPU 메모리 부족 등) | AI 서버 터미널의 `추론 실패:` 줄 확인 → `nvidia-smi`로 다른 프로그램이 GPU를 쓰는지 확인 |
 | Django 검사 시 504 `AI_TIMEOUT` | 추론이 5초를 넘음 | GPU로 실행 중인지 `/health`의 `device` 확인 |
 
 ## 8. GitHub에 올리지 않는 것

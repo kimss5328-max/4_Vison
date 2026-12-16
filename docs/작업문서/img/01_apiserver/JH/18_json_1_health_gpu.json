@@ -1,0 +1,6 @@
+{
+  "status": "ok",
+  "model_key": "kimchi_yolo_v1",
+  "mode": "yolo",
+  "device": "GPU"
+}

@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "NOT_IMAGE",
+    "message": "이미지로 읽을 수 없는 파일입니다"
+  }
+}
