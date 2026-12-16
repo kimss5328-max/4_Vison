@@ -38,7 +38,7 @@ CLASS_WEIGHTS = [30, 22, 18, 8, 14, 8]         # CLASS_IDS 순서대로, 유형�
 random.seed(20261209)         # 실행할 때마다 같은 숫자가 나오게
 
 # device = Device.objects.get(device_code="PC-01")  [12/10 Device 삭제]
-ai_model = AIModel.objects.get(model_key="kimchi_yolo_v1")
+ai_model = AIModel.objects.get(status="ACTIVE")
 user = User.objects.filter(username="sample_worker").first() or User.objects.create_user("sample_worker")
 today = timezone.localdate()
 
