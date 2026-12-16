@@ -1,16 +1,111 @@
+# 김치 이물 검사 — 전체 실행 (11회차 Docker ③, 12/16)
+#
+# 서비스 5개: db · redis · fastapi · django · worker
+# 값은 루트 .env에서 읽는다 (.env.example 참고). 호스트에서 직접 실행할 때 쓰는 drf/.env와는 별개다.
+#
+# Docker로 실행할 때는 호스트에서 돌던 PostgreSQL(5433)·Redis(6379)·runserver(8000)·uvicorn(8001)을 끈다.
+# 같은 포트를 쓰므로 켜 두면 충돌한다.
+#
+# 실행 순서 (22행): docker compose config --quiet → build → up -d db redis
+#   → docker compose run --rm django python manage.py migrate → up -d → ps
+# migrate는 command에 넣지 않는다. down -v 금지 (DB 볼륨이 지워진다).
+
 services:
   db:
     image: postgres:16
     container_name: kimchi_postgres
     restart: always
     environment:
-      POSTGRES_DB: kimchi_db
-      POSTGRES_USER: kimchi_user
-      POSTGRES_PASSWORD: &{POSTGRES_PASSWORD}
+      POSTGRES_DB: "${POSTGRES_DB:?루트 .env에 POSTGRES_DB 필요}"
+      POSTGRES_USER: "${POSTGRES_USER:?루트 .env에 POSTGRES_USER 필요}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?루트 .env에 POSTGRES_PASSWORD 필요}"
     ports:
-      - "5433:5432"
+      - "5433:5432"     # 호스트에서 접속할 때만 5433. 컨테이너끼리는 db:5432
     volumes:
       - kimchi_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # $$ = compose가 치환하지 않고 컨테이너 안 셸이 읽게 함
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Celery 브로커. 큐 내용은 보존하지 않는다 (재시작 시 대기 중 Job은 fail_stale이 10분 뒤 FAILED로 정리)
+  redis:
+    image: redis:8-alpine
+    container_name: kimchi_redis
+    restart: always
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # AI 추론 서버. 모델(.pt)은 이미지에 넣지 않고 읽기 전용 볼륨으로 연결한다 (NDA)
+  # 경로가 틀리면 오류 없이 더미 모드로 뜬다 → 실행 후 /health의 "mode": "yolo" 확인
+  fastapi:
+    build: ./ai_service
+    image: kimchi-ai
+    container_name: kimchi_fastapi
+    restart: unless-stopped
+    environment:
+      KIMCHI_MODEL_PATH: "/models/${KIMCHI_MODEL_FILE:?루트 .env에 KIMCHI_MODEL_FILE 필요}"
+    volumes:
+      - "${KIMCHI_MODEL_DIR:?루트 .env에 KIMCHI_MODEL_DIR 필요}:/models:ro"
+    ports:
+      - "8001:8001"
+
+  # Django API 서버. worker와 같은 이미지(kimchi-drf)를 쓴다
+  django:
+    build: ./drf
+    image: kimchi-drf
+    container_name: kimchi_django
+    restart: unless-stopped
+    env_file: .env
+    environment:              # env_file보다 우선. 컨테이너용 주소로 덮어쓴다
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"   # 컨테이너 안에서는 5433이 아니라 5432
+      AI_SERVICE_URL: http://fastapi:8001
+      CELERY_BROKER_URL: redis://redis:6379/0
+    volumes:
+      - ./drf/media:/app/media   # worker와 공유 (worker가 이 경로의 이미지를 읽어 AI 서버로 보낸다)
+      - ./drf/lake:/app/lake     # Bronze·Silver·Mart 산출물 (컨테이너를 지워도 남게)
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      fastapi:
+        condition: service_started
+
+  # Celery worker. 이미지는 django가 빌드한 kimchi-drf를 그대로 쓴다 (명령만 다름)
+  # pull_policy: never → 이미지가 없으면 Docker Hub에서 받으려 하지 않고 바로 오류를 낸다
+  worker:
+    image: kimchi-drf
+    pull_policy: never
+    container_name: kimchi_worker
+    restart: unless-stopped
+    command: celery -A config worker -l info
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      AI_SERVICE_URL: http://fastapi:8001
+      CELERY_BROKER_URL: redis://redis:6379/0
+    volumes:
+      - ./drf/media:/app/media
+      - ./drf/lake:/app/lake
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      fastapi:
+        condition: service_started
 
 volumes:
   kimchi_postgres_data:
