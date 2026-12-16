@@ -15,17 +15,13 @@ kimchi 앱 views — 08 API 명세서 2절 함수 9개
 오류는 ApiError(상태 코드, 코드, 메시지)로 낸다 → {"error": {"code", "message"}}
 """
 
-import mimetypes
 import os
 import uuid
-from collections import Counter
 from datetime import date, timedelta
-from time import perf_counter
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.core.files.storage import default_storage
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse, JsonResponse
@@ -40,7 +36,7 @@ from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView, exception_handler
 
-from ai_gateway.services import ApiError, check_health, request_predict
+from ai_gateway.services import ApiError, check_health
 
 from .models import (
     AIModel,
@@ -52,6 +48,7 @@ from .models import (
     User,
 )
 from .mart import defect_summary, inspection_summary
+from .tasks import run_inspection                # 비동기 검사 (12/16 10회차)
 from .serializers import (
     AIModelSerializer,
     # DeviceSerializer,  [12/10 Device 삭제]
@@ -226,92 +223,24 @@ class ImageView(APIView):
 # =============================================================================
 # 4. inspect — 추론 (ai_btn)
 # =============================================================================
-def _elapsed_ms(start):
-    return round((perf_counter() - start) * 1000, 1)
+from .inspection import (          # 판정 로직은 worker와 함께 쓴다 (12/16 10회차)
+    decide as _decide,
+    elapsed_ms as _elapsed_ms,
+    inspect_response as _inspect_response,
+    mark_failed as _mark_failed,
+    parse_detections as _parse_detections,
+    read_image_for_ai as _read_image_for_ai,
+)
 
-
-def _read_image_for_ai(image):
-    """저장된 이미지 파일을 AI 서버로 보낼 수 있는 업로드 파일 형태로 만든다"""
-    try:
-        with image.file_path.open("rb") as f:
-            content = f.read()
-    except FileNotFoundError:
-        raise ApiError(404, "IMAGE_NOT_FOUND", "이미지 파일이 서버에 없습니다")
-    content_type = mimetypes.guess_type(image.original_name)[0] or "application/octet-stream"
-    return SimpleUploadedFile(image.original_name, content, content_type=content_type)
-
-
-def _parse_detections(raw, threshold, threshold_by_class):
-    """AI 서버 detections를 검사하고 is_valid를 붙인다. 형식이 틀리면 ValueError
-    기준: threshold_by_class에 있는 클래스는 그 값, 없으면 threshold (12/9 결정)"""
-    if not isinstance(raw, list):
-        raise ValueError("detections가 목록이 아님")
-
-    def is_number(v):
-        return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-    parsed = []
-    for d in raw:
-        box = d["box"]
-        if not (isinstance(box, list) and len(box) == 4 and all(is_number(v) for v in box)):
-            raise ValueError("box는 숫자 4개 [x1, y1, x2, y2]")
-        class_id = int(d["class_id"])            # AI 서버 번호 그대로 (0~6은 DB CHECK가 확인)
-        confidence = float(d["confidence"])
-        parsed.append({
-            "class_id": class_id,
-            "label": str(d["label"])[:50],
-            "confidence": confidence,
-            "box": box,                          # 원본 픽셀 좌표 그대로
-            "is_valid": confidence >= threshold_by_class.get(class_id, threshold),
-        })
-    return parsed
-
-
-def _decide(detections):
-    """08 API 4번 7단계 판정 규칙"""
-    if any(d["is_valid"] for d in detections):
-        return "NG"        # 기준 통과 검출이 있으면 NG
-    if not detections:
-        return "OK"        # 검출이 없으면 OK
-    return "UNKNOWN"       # 검출은 있지만 모두 기준 미만
-
-
-def _inspect_response(event, already_inspected):
-    """inspect 응답 (201·200 형식 같음)
-    class_all: 기준 넘은 개수(total) + 기준 미달 개수(below_threshold) + 판정별 문구 (12/15 U-11)"""
-    data = {"already_inspected": already_inspected}
-    data.update(InferenceEventSerializer(event).data)
-
-    valid = [d for d in data["detections"] if d["is_valid"]]
-    counts = Counter((d["class_id"], d["label"]) for d in valid)
-    data["class_list"] = [
-        {"class_id": class_id, "label": label, "count": n}
-        for (class_id, label), n in sorted(counts.items())
-    ]
-    total = len(valid)
-    below = len(data["detections"]) - total     # 0.10 이상 ~ 기준 미만 (화면에는 회색 점선) (12/15)
-    if total:                                    # NG
-        message = f"이물 {total}개가 검출되었습니다"
-        if below:
-            message += f" (기준 미달 {below}개)"
-    elif below:                                  # UNKNOWN
-        message = f"기준 미달 검출 {below}개 — 확인이 필요합니다"
-    else:                                        # OK
-        message = "이물이 없습니다"
-    data["class_all"] = {"total": total, "below_threshold": below, "message": message}   # below_threshold 키 추가 (12/15)
-    return data
-
-
-def _mark_failed(job, durations):
-    job.status = "FAILED"
-    job.durations_ms = durations
-    job.save(update_fields=["status", "durations_ms"])
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def inspect(request):
-    started = perf_counter()
+    """4 inspect: 검사 요청을 접수하고 202로 바로 돌려준다 (12/16 10회차 비동기)
 
+    실제 처리는 Celery worker(kimchi/tasks.py)가 한다.
+    화면은 돌려받은 job_id로 4-2 inspect_status를 1초마다 조회한다.
+    """
     # 2. 입력 검수
     serializer = InspectRequestSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -321,12 +250,10 @@ def inspect(request):
     if image is None:
         raise ApiError(404, "IMAGE_NOT_FOUND", "이미지가 없습니다")
 
-    # 3. 이미 성공한 추론이 있으면 저장된 결과를 200으로
+    # 3. 이미 성공한 추론이 있으면 저장된 결과를 200으로 (동기 때와 같다)
     saved = image.latest_success_event()
     if saved:
         return Response(_inspect_response(saved, already_inspected=True), status=status.HTTP_200_OK)
-
-    upload = _read_image_for_ai(image)
 
     # 4. InspectionJob PENDING 저장. request_id는 화면이 보내면 그 값, 없으면 서버가 만든다.
     #    같은 request_id가 또 오면 UK 위반 → 409 DUPLICATE_REQUEST (중복 클릭 방지, REQ-INS-02)
@@ -337,55 +264,48 @@ def inspect(request):
     except IntegrityError:
         raise ApiError(409, "DUPLICATE_REQUEST", "같은 요청이 이미 처리 중이거나 처리되었습니다")
 
-    # 여기부터 어떻게 끝나든(성공·오류·예상 못 한 오류) PENDING으로 남기지 않는다 (리뷰 3-1)
+    # 5. 대기열에 job_id만 넣는다. 넣지 못하면 PENDING으로 남기지 않는다.
     try:
-        # 5·6. AI 서버 호출. 실패하면 FAILED로 바꾸고 502·503·504 그대로 응답
-        ai_started = perf_counter()
-        try:
-            result = request_predict(upload)
-        except ApiError:
-            _mark_failed(job, {"ai_http": _elapsed_ms(ai_started), "total": _elapsed_ms(started)})
-            raise
-        ai_http_ms = _elapsed_ms(ai_started)
-
-        # 7·8. 판정하고 InferenceEvent 1줄 + DetectionResult N줄 저장, Job SUCCESS
-        #      판정은 클래스별 기준, InferenceEvent.threshold에는 기본값만 저장 (12/9 결정)
-        threshold = settings.INSPECT_THRESHOLD
-        try:
-            ai_model = AIModel.objects.filter(model_key=result.get("model_key")).first()
-            if ai_model is None:
-                raise ValueError(f"등록되지 않은 model_key: {result.get('model_key')}")
-            detections = _parse_detections(
-                result.get("detections"), threshold, settings.INSPECT_THRESHOLD_BY_CLASS
-            )
-
-            with transaction.atomic():
-                event = InferenceEvent.objects.create(
-                    event_id=f"evt-{uuid.uuid4()}",
-                    job=job,
-                    ai_model=ai_model,
-                    decision=_decide(detections),
-                    threshold=threshold,
-                )
-                DetectionResult.objects.bulk_create(
-                    DetectionResult(inference_event=event, **d) for d in detections
-                )
-                job.status = "SUCCESS"
-                job.durations_ms = {
-                    "ai_http": ai_http_ms,
-                    "inference": result.get("inference_ms"),
-                    "total": _elapsed_ms(started),
-                }
-                job.save(update_fields=["status", "durations_ms"])
-        except (KeyError, TypeError, ValueError, IntegrityError, AttributeError) as e:
-            _mark_failed(job, {"ai_http": ai_http_ms, "total": _elapsed_ms(started)})
-            raise ApiError(502, "AI_BAD_RESPONSE", f"AI 서버 응답을 저장할 수 없습니다 ({e})")
-
-        # 9. 결과 응답
-        return Response(_inspect_response(event, already_inspected=False), status=status.HTTP_201_CREATED)
-    finally:
-        # 위에서 SUCCESS나 FAILED로 바뀌었으면 아무 일도 하지 않는다
+        run_inspection.delay(str(job.pk))
+    except Exception:
         InspectionJob.objects.filter(pk=job.pk, status="PENDING").update(status="FAILED")
+        raise ApiError(503, "QUEUE_UNAVAILABLE", "검사 대기열에 연결할 수 없습니다")
+
+    return Response({"job_id": str(job.pk), "status": job.status},
+                    status=status.HTTP_202_ACCEPTED)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def inspect_status(request, job_id):
+    """4-2 inspect_status: 검사 진행 상태 조회 (화면이 1초마다 부른다, 12/16)
+
+    PENDING·RUNNING: {"job_id", "status"}
+    SUCCESS: 동기 때 201과 같은 본문 + "status": "SUCCESS"
+    FAILED:  {"job_id", "status": "FAILED", "error": {"code", "message"}}
+             실패 이유는 저장하지 않는다. 원인은 worker 로그에서 확인한다 (12/16 결정).
+    """
+    job = InspectionJob.objects.filter(pk=job_id, user=request.user).first()
+    if job is None:
+        raise ApiError(404, "JOB_NOT_FOUND", "검사 요청이 없습니다")
+
+    if job.status == "SUCCESS":
+        event = InferenceEvent.objects.filter(job=job).first()
+        if event is not None:
+            data = _inspect_response(event, already_inspected=False)
+            data["status"] = "SUCCESS"
+            return Response(data)
+        # SUCCESS인데 결과가 없으면 정상이 아니다 (V6 검증 항목)
+        return Response({"job_id": str(job.pk), "status": "FAILED",
+                         "error": {"code": "RESULT_MISSING", "message": "검사 결과를 찾을 수 없습니다"}})
+
+    if job.status == "FAILED":
+        return Response({"job_id": str(job.pk), "status": "FAILED",
+                         "error": {"code": "INSPECT_FAILED",
+                                   "message": "검사에 실패했습니다. 잠시 후 다시 시도해 주세요"}})
+
+    return Response({"job_id": str(job.pk), "status": job.status})   # PENDING, RUNNING
+
 
 # =============================================================================
 # 5. signup — 회원가입 (reg_account)

@@ -7,15 +7,18 @@ kimchi 테스트 — 이미지 목록 페이지네이션 (API-03, 12/10)
 """
 
 import tempfile   # 업로드 테스트용 임시 media 폴더 (12/15)
+import unittest.mock as mock   # 비동기 테스트: AI 서버·대기열 대신 (12/16)
 import uuid
+from pathlib import Path   # Lake 테스트 (12/16)
 
 from django.core.files.uploadedfile import SimpleUploadedFile   # (12/15)
 from django.db import connection
 from django.test import TestCase, override_settings   # override_settings 추가 (12/15)
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .models import AIModel, InferenceEvent, InspectionJob, UploadedImage, User
+from .models import AIModel, DetectionResult, InferenceEvent, InspectionJob, UploadedImage, User
 from .views import IMAGE_PAGE_SIZE
 
 URL = "/inspector/images/"
@@ -212,3 +215,287 @@ class UploadDuplicateTest(TestCase):
         res = self.upload("upload", "a.jpg")
         self.assertEqual(res.status_code, 200)
         self.assertEqual((res.json()["count"], res.json()["skipped"]), (0, 1))
+
+# =============================================================================
+# 비동기 검사 (12/16 10회차) — Redis·Celery worker·AI 서버 없이 돈다
+#   - 뷰 테스트: run_inspection.delay를 mock해서 대기열에 넣는 것만 확인
+#   - worker 테스트: 작업 함수를 직접 부르고 AI 응답은 mock
+# =============================================================================
+MEDIA = tempfile.mkdtemp()
+
+AI_OK = {
+    "model_key": "kimchi_yolo_v4_1s",
+    "inference_ms": 14.2,
+    "detections": [
+        {"class_id": 1, "label": "플라스틱·돌·금속류", "confidence": 0.81, "box": [1, 2, 3, 4]},
+        {"class_id": 0, "label": "나뭇잎·종이류", "confidence": 0.20, "box": [5, 6, 7, 8]},
+    ],
+}
+
+
+@override_settings(MEDIA_ROOT=MEDIA)
+class AsyncInspectBase(TestCase):
+    """검사 요청·worker 테스트가 함께 쓰는 준비"""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="worker1", password="pw-test-1234")
+        self.other = User.objects.create_user(username="worker2", password="pw-test-1234")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def make_image(self, name="a.jpg", owner=None):
+        from django.core.files.storage import default_storage
+        path = default_storage.save(f"t/{uuid.uuid4()}.jpg", SimpleUploadedFile(name, b"\xff\xd8fake"))
+        return UploadedImage.objects.create(user=owner or self.user, folder_name="upload",
+                                            original_name=name, file_path=path)
+
+    def accept(self, image, request_id=None):
+        """검사 요청. 대기열에는 넣지 않는다 (worker는 테스트에서 직접 부른다)"""
+        body = {"image_id": image.id}
+        if request_id:
+            body["request_id"] = request_id
+        with mock.patch("kimchi.views.run_inspection.delay"):
+            return self.client.post("/inspector/inspect/", body, format="json")
+
+
+class InspectAcceptTest(AsyncInspectBase):
+    """4 inspect — 접수만 하고 202 (12/16 비동기)"""
+
+    def test_accept_202(self):
+        image = self.make_image()
+        with mock.patch("kimchi.views.run_inspection.delay") as delay:
+            res = self.client.post("/inspector/inspect/", {"image_id": image.id}, format="json")
+        self.assertEqual(res.status_code, 202)
+        self.assertEqual(res.json()["status"], "PENDING")
+        job = InspectionJob.objects.get(image=image)
+        self.assertEqual(res.json()["job_id"], str(job.pk))
+        delay.assert_called_once_with(str(job.pk))      # 대기열에 job_id만 넣는다
+
+    def test_duplicate_request_id_409(self):
+        self.accept(self.make_image("a.jpg"), request_id="req-same")
+        res = self.accept(self.make_image("b.jpg"), request_id="req-same")
+        self.assertEqual(res.status_code, 409)
+        self.assertEqual(res.json()["error"]["code"], "DUPLICATE_REQUEST")
+
+    def test_image_not_mine_404(self):
+        res = self.accept(self.make_image("x.jpg", owner=self.other))
+        self.assertEqual(res.status_code, 404)
+        self.assertEqual(res.json()["error"]["code"], "IMAGE_NOT_FOUND")
+
+    def test_queue_down_503_and_job_failed(self):
+        """대기열에 넣지 못하면 PENDING으로 남기지 않는다"""
+        image = self.make_image()
+        with mock.patch("kimchi.views.run_inspection.delay", side_effect=OSError("redis down")):
+            res = self.client.post("/inspector/inspect/", {"image_id": image.id}, format="json")
+        self.assertEqual(res.status_code, 503)
+        self.assertEqual(res.json()["error"]["code"], "QUEUE_UNAVAILABLE")
+        self.assertEqual(InspectionJob.objects.get(image=image).status, "FAILED")
+
+
+class RunInspectionTaskTest(AsyncInspectBase):
+    """kimchi.tasks.run_inspection — worker가 하는 일"""
+
+    def run_task(self, job, ai=AI_OK, side_effect=None):
+        from kimchi import tasks
+        patch = {"side_effect": side_effect} if side_effect else {"return_value": ai}
+        with mock.patch.object(tasks, "request_predict", **patch):
+            tasks.run_inspection(str(job.pk))
+        job.refresh_from_db()
+        return job
+
+    def new_job(self, name="a.jpg"):
+        image = self.make_image(name)
+        self.accept(image)
+        return InspectionJob.objects.get(image=image)
+
+    def test_success(self):
+        job = self.run_task(self.new_job())
+        self.assertEqual(job.status, "SUCCESS")
+        event = InferenceEvent.objects.get(job=job)
+        self.assertEqual(event.decision, "NG")                 # 0.81 >= 0.5
+        self.assertEqual(DetectionResult.objects.filter(inference_event=event).count(), 2)  # 기준 미달도 저장
+        self.assertEqual(job.durations_ms["inference"], 14.2)
+
+    def test_ai_server_down_failed(self):
+        from ai_gateway.services import ApiError
+        job = self.run_task(self.new_job(), side_effect=ApiError(503, "AI_SERVER_DOWN", "AI 서버에 연결할 수 없습니다"))
+        self.assertEqual(job.status, "FAILED")
+        self.assertFalse(InferenceEvent.objects.filter(job=job).exists())
+
+    def test_unknown_model_key_failed(self):
+        job = self.run_task(self.new_job(), ai={**AI_OK, "model_key": "없는모델"})
+        self.assertEqual(job.status, "FAILED")
+
+    def test_bad_detections_failed(self):
+        job = self.run_task(self.new_job(), ai={**AI_OK, "detections": [{"class_id": 1, "label": "x",
+                                                                        "confidence": 0.9, "box": [1, 2]}]})
+        self.assertEqual(job.status, "FAILED")
+
+    def test_already_taken_is_skipped(self):
+        """PENDING이 아니면 건너뛴다 (같은 job이 두 번 들어와도 한 번만 처리)"""
+        job = self.run_task(self.new_job())
+        before = InferenceEvent.objects.get(job=job).pk
+        self.run_task(job)
+        self.assertEqual(InferenceEvent.objects.get(job=job).pk, before)
+        self.assertEqual(InferenceEvent.objects.filter(job=job).count(), 1)
+
+    def test_never_left_pending_or_running(self):
+        from ai_gateway.services import ApiError
+        self.run_task(self.new_job("a.jpg"))
+        self.run_task(self.new_job("b.jpg"), side_effect=ApiError(504, "AI_TIMEOUT", "시간 초과"))
+        self.run_task(self.new_job("c.jpg"), ai={**AI_OK, "model_key": "없는모델"})
+        self.assertEqual(InspectionJob.objects.filter(status__in=["PENDING", "RUNNING"]).count(), 0)
+
+
+class InspectStatusTest(AsyncInspectBase):
+    """4-2 inspect_status — 화면이 1초마다 부르는 상태 조회"""
+
+    def setUp(self):
+        super().setUp()
+        self.image = self.make_image()
+        self.job_id = self.accept(self.image).json()["job_id"]
+
+    def get(self, job_id=None, user=None):
+        client = APIClient()
+        client.force_authenticate(user=user or self.user)
+        return client.get(f"/inspector/inspect/{job_id or self.job_id}/")
+
+    def test_pending(self):
+        res = self.get()
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["status"], "PENDING")
+
+    def test_success_body_same_as_sync(self):
+        """끝나면 동기 때 201과 같은 본문 + status"""
+        from kimchi import tasks
+        with mock.patch.object(tasks, "request_predict", return_value=AI_OK):
+            tasks.run_inspection(self.job_id)
+        data = self.get().json()
+        self.assertEqual(data["status"], "SUCCESS")
+        self.assertEqual(data["decision"], "NG")
+        self.assertFalse(data["already_inspected"])
+        for key in ("event_id", "threshold", "detections", "class_list", "class_all"):
+            self.assertIn(key, data)
+        self.assertEqual(data["class_all"]["below_threshold"], 1)   # 0.20은 기준 미달
+
+    def test_failed_body(self):
+        from ai_gateway.services import ApiError
+        from kimchi import tasks
+        with mock.patch.object(tasks, "request_predict",
+                               side_effect=ApiError(503, "AI_SERVER_DOWN", "연결 실패")):
+            tasks.run_inspection(self.job_id)
+        data = self.get().json()
+        self.assertEqual(data["status"], "FAILED")               # FAILED도 200으로 온다
+        self.assertEqual(data["error"]["code"], "INSPECT_FAILED")
+
+    def test_other_users_job_404(self):
+        res = self.get(user=self.other)
+        self.assertEqual(res.status_code, 404)
+        self.assertEqual(res.json()["error"]["code"], "JOB_NOT_FOUND")
+
+    def test_unknown_job_404(self):
+        self.assertEqual(self.get(job_id=uuid.uuid4()).status_code, 404)
+
+    def test_already_inspected_returns_200(self):
+        """이미 검사한 이미지는 접수하지 않고 저장된 결과를 준다 (동기 때와 같다)"""
+        from kimchi import tasks
+        with mock.patch.object(tasks, "request_predict", return_value=AI_OK):
+            tasks.run_inspection(self.job_id)
+        res = self.accept(self.image)
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json()["already_inspected"])
+
+
+# =============================================================================
+# Lake 파이프라인 (Bronze → Silver → Mart) — 12/16 추가
+#   운영 DB에 하루치를 만들고 세 단계를 이어서 돌려 검증 항목이 모두 통과하는지 본다.
+#   계산을 일부러 틀리게 바꾸면 이 테스트가 잡는다.
+# =============================================================================
+@override_settings(MEDIA_ROOT=MEDIA)
+class LakePipelineTest(TestCase):
+    """build_bronze → build_silver → build_mart가 끝까지 통과하는지"""
+
+    def setUp(self):
+        from datetime import datetime, timedelta
+        from kimchi.mart import KST
+        self.root = Path(tempfile.mkdtemp())
+        self.day = timezone.localdate() - timedelta(days=1)       # Bronze는 어제까지만 만든다
+        user = User.objects.create_user(username="lake1", password="pw-test-1234")
+        model = AIModel.objects.get(status="ACTIVE")
+        for i, decision in enumerate(["OK", "NG", "NG", "UNKNOWN", "OK"]):
+            moment = datetime(self.day.year, self.day.month, self.day.day, 9, i, tzinfo=KST)
+            image = UploadedImage.objects.create(user=user, folder_name="lake",
+                                                 original_name=f"{i}.jpg", file_path="x.jpg")
+            UploadedImage.objects.filter(pk=image.pk).update(uploaded_at=moment)
+            job = InspectionJob.objects.create(user=user, image=image, request_id=f"lake-{i}",
+                                               status="SUCCESS",
+                                               durations_ms={"ai_http": 40, "inference": 10.0 + i, "total": 60})
+            InspectionJob.objects.filter(pk=job.pk).update(created_at=moment)
+            event = InferenceEvent.objects.create(job=job, ai_model=model, decision=decision,
+                                                  threshold=0.5, event_id=f"lake-e{i}", recorded_at=moment)
+            if decision == "NG":
+                DetectionResult.objects.create(inference_event=event, class_id=1, label="플라스틱·돌·금속류",
+                                               confidence=0.9, box=[1, 2, 3, 4], is_valid=True)
+            if decision == "UNKNOWN":
+                DetectionResult.objects.create(inference_event=event, class_id=5, label="병해·갈변",
+                                               confidence=0.1, box=[1, 2, 3, 4], is_valid=False)
+
+    def test_bronze_silver_mart_all_pass(self):
+        from kimchi import bronze, mart, silver
+        bronze_manifest = bronze.build_bronze(self.day, root=self.root / "bronze")
+        self.assertTrue(bronze_manifest["passed"], bronze_manifest["checks"])
+        self.assertEqual(bronze_manifest["files"]["bronze_events"]["rows"], 5)
+
+        silver_manifest = silver.build_silver(self.day, bronze_root=self.root / "bronze",
+                                              root=self.root / "silver")
+        self.assertTrue(silver_manifest["passed"], silver_manifest["checks"])
+        self.assertEqual(silver_manifest["files"]["silver_inspection_events"]["rows"], 5)
+        self.assertEqual(silver_manifest["files"]["silver_inspection_events"]["rejected"], {})
+
+        snapshot = mart.build_mart(self.day, self.day, root=self.root / "mart",
+                                   silver_root=self.root / "silver")
+        failed = [c for c in snapshot.summary["checks"] if c["result"] == "FAIL"]
+        self.assertTrue(snapshot.summary["passed"], failed)
+        self.assertEqual(snapshot.summary["missing_silver_days"], [])
+
+        row = snapshot.summary["marts"]["daily_inspection_summary"]
+        self.assertEqual(row["rows"], 1)
+        self.assertEqual(row["total_count"], 5)
+        self.assertEqual(snapshot.summary["marts"]["daily_defect_summary"]["detect_count"], 2)
+
+    def test_screen_stats_match_mart(self):
+        """화면 통계(운영 DB)와 Mart(Silver)가 같은 숫자를 낸다 — V8·V9가 보는 것"""
+        from kimchi import bronze, mart, silver
+        bronze.build_bronze(self.day, root=self.root / "bronze")
+        silver.build_silver(self.day, bronze_root=self.root / "bronze", root=self.root / "silver")
+        mart.build_mart(self.day, self.day, root=self.root / "mart", silver_root=self.root / "silver")
+
+        screen = mart.inspection_summary(self.day, self.day)[0]
+        self.assertEqual((screen["ok_count"], screen["ng_count"], screen["unknown_count"]), (2, 2, 1))
+        self.assertEqual(screen["total_count"], 5)
+        self.assertEqual(screen["avg_inference_ms"], 12.0)        # 10,11,12,13,14의 평균
+
+    def test_silver_rejects_bad_rows(self):
+        """Bronze가 오염돼 있으면 Silver가 걸러내고 사유를 남긴다"""
+        import json
+        from kimchi import bronze, silver
+        bronze.build_bronze(self.day, root=self.root / "bronze")
+        day_dir = self.root / "bronze" / self.day.strftime("%Y%m%d")
+        path = day_dir / "bronze_events.jsonl"
+        rows = [json.loads(line) for line in path.open(encoding="utf-8")]
+        rows.append({**rows[0], "decision": "틀린값"})              # 판정이 OK·NG·UNKNOWN이 아님
+        rows.append({**rows[1], "event_id": rows[0]["event_id"]})  # event_id 중복
+        with path.open("w", encoding="utf-8") as f:
+            for row in rows:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+        manifest = silver.build_silver(self.day, bronze_root=self.root / "bronze",
+                                       root=self.root / "silver")
+        self.assertEqual(manifest["files"]["silver_inspection_events"]["rows"], 5)   # 늘지 않는다
+        self.assertEqual(sum(manifest["files"]["silver_inspection_events"]["rejected"].values()), 2)
+        self.assertTrue(manifest["passed"])          # S1이 "줄 수 = 행 수 + 걸러낸 수"를 확인
+
+    def test_silver_requires_bronze(self):
+        from kimchi import silver
+        with self.assertRaises(silver.BronzeNotReady):
+            silver.build_silver(self.day, bronze_root=self.root / "none", root=self.root / "silver")

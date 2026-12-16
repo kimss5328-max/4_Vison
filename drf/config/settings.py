@@ -207,3 +207,19 @@ SIMPLE_JWT = {
     "ROTATE_REFRESH_TOKENS": True,
 }
 
+# =============================================================================
+# Celery (12/16 10회차 비동기 검사)
+#   worker 실행: celery -A config worker -l info
+#   결과 저장소(result backend)는 쓰지 않는다. 상태는 InspectionJob에서 조회한다.
+# =============================================================================
+CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://127.0.0.1:6379/0")
+CELERY_TASK_TRACK_STARTED = True
+CELERY_TIMEZONE = TIME_ZONE
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"kimchi": {"format": "[{asctime}] {levelname} {name} {message}", "style": "{"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "kimchi"}},
+    "loggers": {"kimchi": {"handlers": ["console"], "level": "INFO", "propagate": False}},
+}

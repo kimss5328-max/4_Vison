@@ -17,7 +17,9 @@ urlpatterns = [
     # 사용자 페이지
     path("inspector/", views.inspector, name="inspector"),                  # 1 GET  HTML
     path("inspector/images/", views.ImageView.as_view(), name="images"),    # 2 POST 업로드 / 3 GET 목록
-    path("inspector/inspect/", views.inspect, name="inspect"),              # 4 POST 추론
+    path("inspector/inspect/", views.inspect, name="inspect"),              # 4 POST 추론 접수 (202)
+    path("inspector/inspect/<uuid:job_id>/", views.inspect_status,
+         name="inspect_status"),                                            # 4-2 GET 상태 조회 (12/16)
     # 계정
     path("accounts/signup/", views.signup, name="signup"),                  # 5 POST
     path("accounts/login/", views.login_view, name="login"),                # 6 POST
