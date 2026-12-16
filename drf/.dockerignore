@@ -1,0 +1,26 @@
+# 빌드 컨텍스트는 ./drf 이므로 아래 경로는 전부 drf/ 기준이다.
+
+# --- 과제 ③ 지정 목록 ---
+.env
+.venv
+media/
+lake/
+backup/
+db.sqlite3
+*.log
+
+# --- 이 저장소에 실제로 있는 것들 (12/16 확인) ---
+db.sqlite3.bak_1216
+db.sqlite3.before_load
+db.sqlite3.*
+*.bak
+
+# --- 호스트 캐시가 들어가면 파이썬 버전이 어긋난다 ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# --- 이미지에 들어갈 필요가 없는 것 ---
+.git/
+.gitignore
+README.md
