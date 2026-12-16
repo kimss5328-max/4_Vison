@@ -42,6 +42,7 @@
 | 2026-12-10 | 08 API 명세서 | v0.7 | 12/10 코드(`feature/drf-setup` df0ea9b) 확인: 세션 10분·API-10·11 로그인 권한 ✅, `.env.example` 판정 기준·장치 ✅ / `DB_*` 없음 ⚠, `docker-compose.yml` 비밀번호 ⚠ 그대로. API-09에 화면 오류 처리·N/A·`-`·A-7 묶음, 6-3 `logout`·`ops_status`·`stats_msg` 동작 추가. 코드 확인 표의 추론 시간은 12/8 v4_1 값 | — | 권지현 |
 | 2026-12-14 | 08 API 명세서 | v0.8 | 12/14 코드(`feature/drf-setup` da22e7e) 확인: **12/10** Device 삭제(0절·API-02·API-09·4절·공통 오류·6-3, `DEVICE_NOT_REGISTERED` 취소선), 삭제 규칙 PROTECT·예전 모델 INACTIVE(0절·체크리스트 16), `ko-kr`(공통 오류·체크리스트 15), API-03 `?page=`·`PAGE_NOT_FOUND`, Signup 비밀번호 255, S-3 `latest_success_event()`, PENDING 남지 않게(API-04 6번), Mart는 Silver를 읽고 V8·V9로 화면 숫자와 비교, API-12·13 ⬜ → ✅ / **12/14** U-5 페이지 이동 화면(1절·API-02·API-03·6-2, id 4개), V-4 JWT 로그아웃 안내 [보류], AI 서버 `KIMCHI_MODEL_PATH` 필수·응답 `mode`·500 `INFERENCE_FAILED`(7절), 그 밖의 요청 오류 502, 응답 예시 `kimchi_yolo_v4_1s`, 코드 확인 표에 README·`.env.example` `DEVICE_CODE` ⚠ | — | 권지현 |
 | 2026-12-15 | 08 API 명세서 | v0.9 | **12/15 최종 점검 뒤 코드(a2eb236) 반영**: 첫 주소 `/` → `/inspector/`(API-01), 업로드 사진 선택·`folder_name` `upload` 고정·서버 중복 확인 `skipped`·`skipped_names`·전부 건너뛰면 200(1절·2절·요약·API-02·6-1·6-2), `class_all.below_threshold`와 판정별 문구(API-04), 409와 저장된 결과 순서(API-04 4번), 예전 refresh 재사용(API-13), 6-2 `img_search`·`img_prev`·`img_next`·`ai_btn`·`class_list`, 6-3 A-7 ACTIVE만·막대 툴팁, AI-01 같은 클래스 포함 박스 정리(김도은 v0.5.2 내용 옮김), 코드 확인 표 A-1·A-2·`.env.example`·README ✅. 12/15 오전 v0.5 바탕으로 덮어써진 파일(4c475f1·1b5a00f)을 v0.8로 되돌린 뒤 합침 — 두 커밋의 내용(`mode`·`KIMCHI_MODEL_PATH`·`CONTAIN_RATIO`)은 v0.8에 있거나 이번에 옮김 | — | 권지현 (API 대조: 52개 요청) |
+| 2026-12-16 | 08 API 명세서 | v0.9.1 | API-04 CPU 5초 항목 해소(#13), 더미 결과 저장 재현 근거, 7절 Django 대기 시간(health 2초), 오류 표에 원래 code가 붙는 메시지(400 NOT_IMAGE·FILE_REQUIRED, 422)·health 504 행, 체크리스트 #14 갱신 | 12/15 `4c475f1`이 실수로 예전 v0.5를 올려 김주한 수정 일부가 빠짐 → 다시 반영 | 김주한 |
 
 ---
 
@@ -438,10 +439,10 @@ images: [kimchi_001.jpg, kimchi_002.jpg, ...]
 
 ⚠ 주의
 
-- 실제 YOLO를 CPU로 1920 추론하면 5초를 넘을 수 있다 → 504 [확인 필요 — PC2 실측]
+- ~~실제 YOLO를 CPU로 1920 추론하면 5초를 넘을 수 있다 → 504 [확인 필요 — PC2 실측]~~ → 해소: API 전체 CPU 207ms (12/9, 체크리스트 #13)
 - AI 서버는 한 번에 1장만 처리한다(lock). 동시 요청이 오면 기다리다 5초를 넘을 수 있다.
 - AI 서버의 400(`NOT_IMAGE` 등)·500(`INFERENCE_FAILED`, 12/14)이 Django에서 502 `AI_BAD_RESPONSE`로 바뀐다. ✅ 12/14 A-2(김주한 f1be852): 메시지에 원래 상태 코드와 code가 같이 붙는다 — 예: "AI 서버 오류 응답 (HTTP 500 INFERENCE_FAILED)". 응답 `code`는 502 `AI_BAD_RESPONSE` 그대로
-- ⚠ 더미 모드 결과도 `kimchi_yolo_v4_1s` 이름으로 DB에 저장돼 통계에 섞인다. Django가 `mode`를 확인하지 않음 [미정]. 12/14부터 AI 서버 응답에 `mode`(`yolo`/`dummy`)가 있으니 **시연·점검 전에 `/health`가 `"mode": "yolo"`인지 먼저 확인**한다
+- ⚠ 더미 모드 결과도 `kimchi_yolo_v4_1s` 이름으로 DB에 저장돼 통계에 섞인다. Django가 `mode`를 확인하지 않음 [미정]. 12/14부터 AI 서버 응답에 `mode`(`yolo`/`dummy`)가 있으니 **시연·점검 전에 `/health`가 `"mode": "yolo"`인지 먼저 확인**한다. 12/14 재현(김주한): `KIMCHI_MODEL_PATH` 없이 켜고 검사 → 201 NG, 검출 3개가 `kimchi_yolo_v4_1s`로 저장. 이때 관리자 통계 `ops.ai_server`도 `"ok"`로 보인다 (`_ai_server_status()`가 `mode`를 보지 않음)
 
 실패 응답 (503)
 
@@ -555,7 +556,8 @@ DB에 저장하지 않는다. **로그인한 사람만** 부를 수 있다 (12/7
 | `POST /api/ai/predict/` + form-data `file` | 200, `detections` |
 | predict, 파일 없음 | 400 `FILE_REQUIRED` |
 | AI 서버를 끄고 health | 503 `AI_SERVER_DOWN` |
-| predict, 이미지가 아닌 파일 | 502 `AI_BAD_RESPONSE` "(HTTP 400)" (AI 서버 400 `NOT_IMAGE`) |
+| predict, 이미지가 아닌 파일 | 502 `AI_BAD_RESPONSE` "AI 서버 오류 응답 (HTTP 400 NOT_IMAGE)" (12/14 A-2) |
+| AI 서버가 2초 안에 health 응답 없음 | 504 `AI_TIMEOUT` "AI 서버가 2초 안에 응답하지 않았습니다" (12/14 A-1) |
 
 ### API-12. `token` · API-13. `token_refresh` — JWT (API·장치용, ✅ 12/8 구현)
 
@@ -664,6 +666,7 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 | 가중치 | ✅ 12/9 **`kimchi_yolo_v4_1s.pt`** (`handoff_v4_1s.zip`, 김도은 → 김주한, Git 없음, 타일 안 씀). 예전 `final_best.pt`에서 교체. 12/14부터 경로는 **환경변수 `KIMCHI_MODEL_PATH`로만** 받는다 (코드 안 기본 경로 없음, F-1). 없으면 **더미 모드** |
 | 추론 설정 | 입력 해상도 `IMGSZ = 1920` (학습·평가와 같음), **`CONF_MIN = 0.10` 미만 검출만 버림** (판정 기준 0.50·병해 0.20은 Django가 적용 — 병해 0.20도 이 범위 안이라 ai_service 수정 불필요). 같은 클래스 포함 박스 정리: 작은 박스가 큰 박스 안에 80% 이상(`CONTAIN_RATIO`) 들어가면 신뢰도 높은 박스만 남김 (12/15 B안 `remove_contained`, 김도은 8755944, 판정 결과는 같음, 검출 개수는 줄 수 있음. 다른 클래스끼리는 [보류]) |
 | 동시 처리 | 한 번에 1장 (lock). GPU가 있으면 자동 사용 |
+| Django 대기 시간 | ✅ `/predict` 5초 (`TIMEOUT_SEC`), `/health` 2초 (`HEALTH_TIMEOUT_SEC`, 12/14 A-1 `f1be852`) — health를 기다리느라 관리자 통계가 5초씩 멈추지 않게 |
 | 모델 키 | ✅ 12/9 **`MODEL_KEY = "kimchi_yolo_v4_1s"`** (예전 `kimchi_yolo_v1`) — DB AIModel에 같은 `model_key`가 반드시 있어야 함 (migration 0009). 없으면 Django가 502 `AI_BAD_RESPONSE`. 12/14 응답 예시도 `kimchi_yolo_v4_1s`로 바꿈 |
 | 응답 `mode` | ✅ 12/14 (F-2) — `/health`·`/predict` 응답에 `"mode": "yolo"`(실제 추론) / `"dummy"`(더미) |
 | 설치 | torch 2.14.1, ultralytics 8.4.175, opencv (용량 큼) |
@@ -696,12 +699,13 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 
 | 상황 | FastAPI 응답 | Django가 받았을 때 |
 | --- | --- | --- |
-| 빈 파일 (0 byte) | 400 `FILE_REQUIRED` | 502 `AI_BAD_RESPONSE` |
-| 이미지로 읽을 수 없음 | 400 `NOT_IMAGE` | 502 `AI_BAD_RESPONSE` |
-| `file` 필드 자체가 없음 | 422 (FastAPI 기본 형식 `{"detail":[…]}`) | 502 (Django는 항상 `file`을 보내므로 실제로는 안 생김) |
+| 빈 파일 (0 byte) | 400 `FILE_REQUIRED` | 502 `AI_BAD_RESPONSE` "(HTTP 400 FILE_REQUIRED)" |
+| 이미지로 읽을 수 없음 | 400 `NOT_IMAGE` | 502 `AI_BAD_RESPONSE` "(HTTP 400 NOT_IMAGE)" |
+| `file` 필드 자체가 없음 | 422 (FastAPI 기본 형식 `{"detail":[…]}`) | 502 "(HTTP 422)" — code가 없는 형식이라 상태 코드만 붙음 (Django는 항상 `file`을 보내므로 실제로는 안 생김) |
 | GET으로 호출 | 405 | — |
-| 추론 중 예외 | 500 `INFERENCE_FAILED` (12/14부터 JSON 오류 형식) | 502 `AI_BAD_RESPONSE` "(HTTP 500)" |
-| 5초 안에 응답 없음 | — | 504 `AI_TIMEOUT` |
+| 추론 중 예외 | 500 `INFERENCE_FAILED` (12/14부터 JSON 오류 형식) | 502 `AI_BAD_RESPONSE` "(HTTP 500 INFERENCE_FAILED)" |
+| `/predict` 5초 안에 응답 없음 | — | 504 `AI_TIMEOUT` |
+| `/health` 2초 안에 응답 없음 | — | 504 `AI_TIMEOUT` (12/14 A-1) |
 | 서버 꺼짐 | — | 503 `AI_SERVER_DOWN` |
 | 그 밖의 요청 오류 (잘못된 `AI_SERVICE_URL` 등) | — | 502 `AI_BAD_RESPONSE` (12/14 추가, 전에는 500) |
 
@@ -737,7 +741,7 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 | 11 | 화면의 input·button id 이름이 괜찮은가? ((제안) 표시 확정) — `main_img` 표시 / `folder_open` 업로드로 나눔 ✅ (12/8) → 12/9 코드·실행 검증으로 확정 (6-2·6-3) | 권지현 | ✅ |
 | 12 | ~~사용자 페이지에도 로그아웃 버튼을 둘 것인가?~~ → ✅ U-6-1에 둠 (12/8) | | ✅ |
 | 13 | AI timeout 5초를 유지할 것인가? → ✅ 유지 (API 전체 GPU 96ms / CPU 207ms, 12/9). Jetson은 장비 없음 | 김도은·김주한 | ✅ |
-| 14 | 더미 모드 결과를 DB에 저장할 것인가? / AI 서버 400을 Django 502로 바꾸는 것을 유지할 것인가? [미정] | | |
+| 14 | 더미 모드 결과를 DB에 저장할 것인가? [미정] — 12/14 재현: 지금은 저장됨 (API-04 ⚠ 주의 참고). 안: `kimchi_dummy` 키로 보내 502로 거절 (`feature/ai-service` b483780) 또는 Django가 `mode` 확인 / AI 서버 400을 Django 502로 바꾸는 것 → ✅ 유지, 원래 code를 메시지에 붙임 (12/14 A-2) | 김주한 | |
 | 15 | 비밀번호 규칙 적용 [미정] / 오류 메시지 한국어 → ✅ `ko-kr` (12/10) | | |
 | 16 | 삭제 정책 → ✅ 사용자·이미지·모델 PROTECT, 요청 → 결과 → 검출 CASCADE (12/10, migration 0010) | 전원 | ✅ |
 | 17 | **[보류]** 장비 계정, 컨베이어 재개 방법, 10분 무요청 후 장치 다시 로그인 방법 / 가짜 장치 자동 검사 실험 / JWT 로그아웃 안내(V-4, 12/14) — 장치를 쓰지 않아 보류 (Device 12/10 삭제) | | |
