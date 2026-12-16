@@ -23,7 +23,7 @@ from datetime import timezone as dt_timezone
 from pathlib import Path
 
 from django.conf import settings
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 
 from .mart import kst_range
@@ -66,7 +66,13 @@ def upload_rows(lo, hi):
 def job_rows(lo, hi):
     """bronze_jobs: 그날 들어온 추론 요청 중 끝난 것 (SUCCESS, FAILED). PENDING은 아직 바뀔 수 있어서 뺀다"""
     rows = (
-        InspectionJob.objects.filter(created_at__gte=lo, created_at__lt=hi, status__in=["SUCCESS", "FAILED"])
+        InspectionJob.objects.filter(
+            Q(created_at__gte=lo, created_at__lt=hi)                       # 그날 들어온 요청
+            | Q(inferenceevent__recorded_at__gte=lo,                       # 또는 그날 결과가 기록된 요청 (B-2)
+                inferenceevent__recorded_at__lt=hi),
+            status__in=["SUCCESS", "FAILED"],
+        )
+        .distinct()
         .order_by("created_at", "id")
         .values("request_id", "user_id", "image_id", "status", "durations_ms", "created_at",
                 job_id=F("pk"))
@@ -107,7 +113,9 @@ TABLES = [
      lambda lo, hi: UploadedImage.objects.filter(uploaded_at__gte=lo, uploaded_at__lt=hi).count()),
     ("bronze_jobs", job_rows,
      lambda lo, hi: InspectionJob.objects.filter(
-         created_at__gte=lo, created_at__lt=hi, status__in=["SUCCESS", "FAILED"]).count()),
+         Q(created_at__gte=lo, created_at__lt=hi)
+         | Q(inferenceevent__recorded_at__gte=lo, inferenceevent__recorded_at__lt=hi),
+         status__in=["SUCCESS", "FAILED"]).distinct().count()),
     ("bronze_events", event_rows,
      lambda lo, hi: InferenceEvent.objects.filter(recorded_at__gte=lo, recorded_at__lt=hi).count()),
     ("bronze_detections", detection_rows,
