@@ -149,6 +149,6 @@ docker compose logs worker | grep "<job_id>"
 
 ## 8. 아직 정하지 않은 것
 
-- Django `/health/`는 아직 없습니다. 지금은 AI `/health`만 확인하고, 만들어지면 추가합니다.
+- Django `/health/`는 12/17에 만들었습니다 (`kimchi/health.py` — DB·Redis `ok`/`fail`, 하나라도 죽으면 503). 스크립트가 시작 전에 이것도 확인할지는 미정입니다. 지금은 AI `/health`만 봅니다.
 - `GET /inspector/inspect/<job_id>/`의 SUCCESS 응답에 `durations_ms`가 없습니다. 추가되면 `load_test.py`가 7구간을 결과 파일에 바로 기록합니다 (받을 준비는 되어 있음).
 - 기본 건수(20건)와 조회 제한(60초)은 첫 실행 결과를 보고 조정합니다.
