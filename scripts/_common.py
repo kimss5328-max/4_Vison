@@ -110,11 +110,15 @@ def upload(session, paths, run_tag):
 def accept(session, image_id):
     """검사 접수 — 202가 정상. 200이면 이미 검사한 사진, 503이면 큐 사용 불가"""
     started = time.perf_counter()
-    res = session.post(
-        f"{BASE_URL}/inspector/inspect/",
-        json={"image_id": image_id},
-        timeout=30,
-    )
+    try:
+        res = session.post(
+            f"{BASE_URL}/inspector/inspect/",
+            json={"image_id": image_id},
+            timeout=30,
+        )
+    except requests.RequestException as e:          # 접수가 응답하지 않음 (12/17 redis-down에서 발견)
+        elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+        return 0, {"error": {"code": "NO_RESPONSE", "message": str(e)[:200]}}, elapsed_ms
     elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
     try:
         body = res.json()
