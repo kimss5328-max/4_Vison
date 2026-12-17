@@ -10,7 +10,7 @@
   - `05_논리ERD_DataMart설계서.md`: Mart 2종 / `07_DB설계기준선.md` v1.6 (12/14, Device 삭제·Mart가 Silver 읽기)
   - `06_실행검증및연결도.md`: 실행 검증 결과, 기능별 파이프라인 (12/9)
   - `api_spec_values_20261207.md` (12/8 갱신, **김주한·이동윤 협의**): 인증·API 결정 값
-  - 코드: `feature/drf-setup` a2eb236 (12/15 최종 점검 뒤 수정까지: 서버 84ace67, 화면 a2eb236, AI 서버 후처리 8755944, A-1·A-2 f1be852). 예전 기준: da22e7e(12/14), df0ea9b(12/10), 6233053, `feature/ai-service` f366b86
+  - 코드: ✅ 12/17 `feature/drf-setup` 0b00cf3 (10회차 비동기 f141a62·480ed11·976e0ef, 로그 4a937e4·9e92e69·0b00cf3). 예전: `feature/drf-setup` a2eb236 (12/15 최종 점검 뒤 수정까지: 서버 84ace67, 화면 a2eb236, AI 서버 후처리 8755944, A-1·A-2 f1be852). 예전 기준: da22e7e(12/14), df0ea9b(12/10), 6233053, `feature/ai-service` f366b86
 - 작성 순서 (12/4 수업): ① 화면 기능 개수 세기 → ② 함수 = 엔드포인트 = path, 한글 설명 → ③ 클래스 묶기 → ④ 모델·Serializer 필드 → ⑤ 요청·응답 JSON과 상태 코드
 - 시간: DB에는 UTC(`TIMESTAMPTZ`)로 저장하고, 응답과 Mart 집계는 한국시간(Asia/Seoul)으로 바꾼다. 예: `2026-12-04T10:15:30+09:00`
 - 추론 실패(`feedback`, `fal_btn`, U-3) 기능은 삭제했다.
@@ -119,7 +119,7 @@
 
 ## 2. 함수 · 엔드포인트 · path 목록
 
-**규칙: 함수 1개 = 엔드포인트 1개 = urls.py path 1개.** 엔드포인트 13개 = kimchi 9개 + accounts 2개 + ai_gateway 2개.
+**규칙: 함수 1개 = 엔드포인트 1개 = urls.py path 1개.** 엔드포인트 15개 = kimchi 11개 + accounts 2개 + ai_gateway 2개 (12/16 API-14 `inspect_status`, 12/17 API-15 `health` 추가).
 
 > `한글 설명` 열은 AI가 쓴 비교용 초안이다. 수업 규칙(생성형 AI 사용 X)에 따라 팀원이 직접 다시 쓰고, 빠진 처리가 없는지만 이 초안과 비교한다.
 
@@ -128,7 +128,9 @@
 | API-01 | — | ✅ | `inspector` | 사용자 페이지 HTML을 보여준다 | `/inspector/` | GET | 누구나 | REQ-AUTH-04 |
 | API-02 | F-006 (제안) | ✅ | `upload_images` | 고른 이미지를 저장하고 목록을 돌려준다. 이미 올린 파일명은 건너뛴다 (12/15) | `/inspector/images/` | POST | 로그인 | REQ-IMG-01 |
 | API-03 | F-004 | ✅ | `image_list` | 로그인한 사용자가 올린 이미지 목록과 추론 여부를 돌려준다. `?page=`가 있으면 20장씩 (12/10) | `/inspector/images/` | GET | 로그인 | REQ-IMG-02 |
-| API-04 | F-003 | ✅ | `inspect` | 이미지를 추론하고 결과를 저장해 돌려준다. 이미 추론한 이미지면 저장된 결과를 돌려준다 | `/inspector/inspect/` | POST | 로그인 | REQ-INS-01~04, REQ-CLS-01 |
+| API-04 | F-003 | ✅ | `inspect` | 검사 요청을 접수해 대기열에 넣고 `job_id`를 202로 바로 돌려준다 (12/16 비동기). 이미 추론한 이미지면 저장된 결과를 200으로 돌려준다 | `/inspector/inspect/` | POST | 로그인 | REQ-INS-01~04, REQ-CLS-01 |
+| API-14 | F-003 | ✅ | `inspect_status` | 검사 진행 상태를 돌려준다. 끝났으면 결과(SUCCESS) 또는 실패(FAILED)를 돌려준다 (12/16) | `/inspector/inspect/<job_id>/` | GET | 로그인 (본인 것만) | REQ-INS-01 |
+| API-15 | — | ✅ | `health` (kimchi) | Django가 PostgreSQL·Redis에 닿는지 `ok`/`fail`로 돌려준다. 하나라도 안 되면 503. 접속 정보·오류 내용은 응답에 넣지 않는다 (12/17 김도은 a66a93c) | `/health/` | GET | 누구나 (감시 도구용) | 12-2 1절 |
 | API-05 | F-001 | ✅ | `signup` | 아이디 중복을 확인하고 작업자로 저장한다 | `/accounts/signup/` | POST | 누구나 | REQ-AUTH-01 |
 | API-06 | F-002 | ✅ | `login_view` | 아이디·비밀번호가 맞으면 세션으로 로그인한다 (화면용) | `/accounts/login/` | POST | 누구나 | REQ-AUTH-02 |
 | API-07 | F-007 (제안) | ✅ | `logout_view` | 세션 로그아웃한다 (U-6-1, A-8) | `/accounts/logout/` | POST | 로그인 | REQ-AUTH-03 |
@@ -245,7 +247,9 @@ path("inspector/images/", ImageView.as_view()),
 | API-01 | `inspector` | 없음 | 200 HTML | — |
 | API-02 | `upload_images` | form-data `folder_name`, `images` | 201 / 200 전부 건너뜀 (12/15) | 400 `FILE_REQUIRED`·`NOT_IMAGE`·`INVALID_INPUT`, 401 |
 | API-03 | `image_list` | `?folder_name=`, `?page=` (둘 다 선택) | 200 | 401, 404 `PAGE_NOT_FOUND` (12/10) |
-| API-04 | `inspect` | JSON `image_id`, `request_id`(선택) | 201 새로 추론 / 200 저장된 결과 | 400, 401, 404, 409 `DUPLICATE_REQUEST`, 502·503·504 |
+| API-04 | `inspect` | JSON `image_id`, `request_id`(선택) | **202 접수** `{job_id, status}` / 200 저장된 결과 (12/16) | 400, 401, 404, 409 `DUPLICATE_REQUEST`, 503 `QUEUE_UNAVAILABLE` |
+| API-14 | `inspect_status` | path `job_id` | 200 `PENDING`·`RUNNING` / `SUCCESS`(결과) / `FAILED`(오류 본문) | 401, 404 `JOB_NOT_FOUND` |
+| API-15 | `health` (kimchi) | 없음 | 200 `{"status": "ok", "db": "ok", "redis": "ok"}` | 503 (`status`·`db`·`redis` 중 `fail`) |
 | API-05 | `signup` | JSON `username`, `password` | 201 | 400, 409 `USERNAME_TAKEN` |
 | API-06 | `login_view` | JSON `username`, `password` | 200 | 400, 401 `LOGIN_FAILED` |
 | API-07 | `logout_view` | 없음 | 200 | 401 |
@@ -273,14 +277,18 @@ path("inspector/images/", ImageView.as_view()),
 | LOGIN_FAILED | 401 | 아이디 또는 비밀번호가 틀림 (하나로 통일) | ✅ |
 | FORBIDDEN | 403 | 관리자 아님, CSRF 토큰 없음 | ✅ |
 | IMAGE_NOT_FOUND | 404 | 이미지가 없음 (남의 이미지도 404) | ✅ |
+| JOB_NOT_FOUND | 404 | 검사 요청(`job_id`)이 없음 (남의 요청도 404) | ✅ 12/16 |
 | PAGE_NOT_FOUND | 404 | 이미지 목록에 없는 페이지 (`?page=` 0, 글자, 마지막보다 큼) | ✅ 12/10 |
 | METHOD_NOT_ALLOWED | 405 | 허용하지 않는 메서드 | ✅ |
 | USERNAME_TAKEN | 409 | 아이디 중복 (동시 가입 포함) | ✅ |
 | DUPLICATE_REQUEST | 409 | 같은 `request_id`가 또 옴 (중복 클릭) | ✅ |
 | ~~DEVICE_NOT_REGISTERED~~ | ~~400~~ | ~~업로드한 PC의 `DEVICE_CODE`가 Device에 없음~~ | 12/10 Device 삭제로 쓰지 않음 |
 | AI_BAD_RESPONSE | 502 | AI 서버 오류 응답(AI 서버 500 `INFERENCE_FAILED` 포함), JSON 아님, `model_key`가 DB와 다름, 그 밖의 요청 오류(잘못된 주소 등, 12/14 추가 — 500으로 새지 않게) | ✅ |
-| AI_SERVER_DOWN | 503 | AI 서버에 연결 안 됨 | ✅ |
-| AI_TIMEOUT | 504 | AI 서버가 5초 안에 응답 없음 | ✅ |
+| AI_SERVER_DOWN | 503 | AI 서버에 연결 안 됨 | ✅ (12/16부터 API-11 응답. API-04에서는 worker가 받아 Job을 FAILED로 바꾸고 로그에 남김) |
+| QUEUE_UNAVAILABLE | 503 | 검사 대기열(Redis)에 넣지 못함 → Job을 FAILED로 바꾸고 접수하지 않음 | ✅ 12/16 |
+| AI_TIMEOUT | 504 | AI 서버가 5초 안에 응답 없음 | ✅ (API-04에서는 위와 같이 worker 로그로) |
+
+- 12/16 비동기부터 API-04의 AI 오류(502·503·504)는 화면으로 바로 가지 않는다. worker가 Job을 FAILED로 바꾸고, 화면은 API-14에서 `status: FAILED`와 `INSPECT_FAILED`를 받는다. 실제 원인 코드(`AI_SERVER_DOWN` 등)는 worker 로그 `task_failed`의 `error_code`·`stage`에 남는다 (실패 이유는 DB에 저장하지 않기로 12/16 결정).
 
 - 오류 메시지 언어: ✅ 12/10 `LANGUAGE_CODE='ko-kr'`로 바꿔 입력 검수 오류가 한국어로 나온다 (예: `username: 이 필드는 필수 항목입니다.`).
 
@@ -342,22 +350,24 @@ images: [kimchi_001.jpg, kimchi_002.jpg, ...]
 
 화면 U-5 (12/14): 제목 옆 `img_count`에 `count`(예: 45장), 목록 아래 `page_prev` · `page_info`(`3 / 3`) · `page_next`. 첫 페이지에서 이전, 마지막 페이지에서 다음 버튼을 막는다. 고른 이미지가 보이는 페이지에 있으면 선택 표시를 유지한다.
 
-### API-04. `inspect` — 추론 (`ai_btn`)
+### API-04. `inspect` — 검사 접수 (`ai_btn`)
+
+12/16 10회차부터 **접수와 처리를 나눈다.** Django는 접수만 하고 202로 바로 응답하고, 실제 추론·판정·저장은 Celery worker(`kimchi/tasks.py` `run_inspection`)가 한다. 화면은 받은 `job_id`로 API-14를 1초마다 조회한다.
 
 처리 순서 (00 F-003 흐름)
 
 1. 화면: `ai_btn`을 비활성화한다 (중복 클릭 방지, REQ-INS-02)
 2. 입력 검수 → 이미지가 없거나 남의 이미지면 404 `IMAGE_NOT_FOUND`
-3. **이미 성공한 추론이 있는 이미지면 저장된 결과를 200으로 돌려주고 끝낸다** (재검사 정책 [미정]). 조회는 `UploadedImage.latest_success_event()` (12/10 S-3, 목록 `decision`과 같은 함수). Job을 만들지 않으므로 새 기록이 생기지 않는다. 화면은 목록에서 검사한 이미지를 고를 때 이 응답으로 결과를 다시 보여준다 (12/9)
-4. InspectionJob을 PENDING으로 저장. `request_id`는 화면이 보내면 그 값, 없으면 서버가 만든다. **같은 `request_id`가 또 오면 409 `DUPLICATE_REQUEST`** (3번이 먼저라, 이미 성공한 이미지면 같은 `request_id`여도 200 저장된 결과. 409는 처리 중이거나 실패한 요청을 다시 보낼 때 — 12/15 API 대조에서 확인)
-5. `ai_gateway.services` → FastAPI `/predict` 호출 (대기 5초)
-6. 실패하면 Job을 FAILED로 바꾸고 502·503·504로 응답 (OK/NG로 저장하지 않음). 12/10부터 예상 못 한 오류로 끝나도 `finally`에서 FAILED로 바꿔 **PENDING으로 남지 않는다**. 서버(`runserver`)를 켤 때도 남아 있던 PENDING을 FAILED로 정리한다 (`InspectionJob.fail_stale()`, 리뷰 3-1)
-7. 성공하면 검출마다 `is_valid = confidence ≥ threshold`로 판정
-   - 기준 통과 검출이 있으면 **NG**
-   - 검출이 없으면 **OK**
-   - 검출은 있지만 모두 기준 미만이면 **UNKNOWN**
-8. InferenceEvent 1줄 + DetectionResult N줄 저장, Job을 SUCCESS로 바꾸고 `durations_ms` 저장
-9. 결과를 화면에 표시
+3. **이미 성공한 추론이 있는 이미지면 저장된 결과를 200으로 돌려주고 끝낸다** (재검사 정책 [미정]). 조회는 `UploadedImage.latest_success_event()` (12/10 S-3). Job을 만들지 않는다. 로그 `inspect_cached`
+4. InspectionJob을 **PENDING**으로 저장. `request_id`는 화면이 보내면 그 값, 없으면 서버가 만든다. **같은 `request_id`가 또 오면 409 `DUPLICATE_REQUEST`**
+5. 대기열(Redis)에 `job_id`만 넣는다. **넣지 못하면 Job을 FAILED로 바꾸고 503 `QUEUE_UNAVAILABLE`** (PENDING으로 남기지 않음). 로그 `enqueue_failed`
+6. **202 `{job_id, status: "PENDING"}`로 바로 응답**. 로그 `inspect_accepted`
+7. (worker) Job을 PENDING → **RUNNING**으로 바꾼다 (이미 다른 worker가 가져갔으면 건너뜀). 로그 `task_start`(`queue_wait_ms`)
+8. (worker) 이미지를 읽어 FastAPI `/predict` 호출 (대기 5초, `X-Job-Id` 헤더로 같은 `job_id` 전달). 로그 `ai_done`
+9. (worker) 검출마다 `is_valid = confidence ≥ threshold`로 판정 — 기준 통과 검출이 있으면 **NG**, 검출이 없으면 **OK**, 검출은 있지만 모두 기준 미만이면 **UNKNOWN**
+10. (worker) InferenceEvent 1줄 + DetectionResult N줄 저장, Job을 **SUCCESS**로 바꾸고 `durations_ms` 저장 (`queue_wait`, `ai_http`, `inference`, `save`, `total`). 로그 `task_success`
+11. (worker) 실패하면 Job을 **FAILED**로 바꾼다 (OK/NG로 저장하지 않음). 로그 `task_failed`(`error_code`, `stage` = image·ai·save). **자동 재시도는 하지 않는다** (12/16 결정)
+12. 10분이 지나도 끝나지 않은 PENDING·RUNNING은 서버를 켤 때 FAILED로 정리한다 (`InspectionJob.fail_stale()`, `INSPECT_STALE_MINUTES=10`)
 
 판정 기준: ✅ 클래스별 — 병해·갈변(class 5) 0.20, 나머지 0.50 (12/9 합의, `.env`로 변경, 0절). 판정 코드는 TODO_20261209 8번(이동윤). InferenceEvent `threshold`는 한 값만 저장한다(기본 기준 `0.5`). [확인 필요] 클래스별 기준을 어디에 남길지 (threshold 컬럼은 한 값)
 
@@ -367,7 +377,13 @@ images: [kimchi_001.jpg, kimchi_002.jpg, ...]
 {"image_id": 1, "request_id": "req-1733300130-ab12"}
 ```
 
-응답 (201: 새로 추론 / 200: 저장된 결과, 형식은 같음)
+응답 (202: 접수, 12/16)
+
+```json
+{"job_id": "6f1c2d3e-…", "status": "PENDING"}
+```
+
+응답 (200: 저장된 결과. API-14의 SUCCESS 본문도 같은 형식에 `"status": "SUCCESS"`가 붙는다)
 
 ```json
 {
@@ -399,15 +415,33 @@ images: [kimchi_001.jpg, kimchi_002.jpg, ...]
 ⚠ 주의
 
 - ~~실제 YOLO를 CPU로 1920 추론하면 5초를 넘을 수 있다 → 504 [확인 필요 — PC2 실측]~~ → 해소: API 전체 CPU 207ms (12/9, 체크리스트 #13)
-- AI 서버는 한 번에 1장만 처리한다(lock). 동시 요청이 오면 기다리다 5초를 넘을 수 있다.
+- AI 서버는 한 번에 1장만 처리한다(lock). 12/16부터 worker 2개(`CELERY_WORKER_CONCURRENCY=2`)가 동시에 보내도 AI 앞에서 차례를 기다린다. 12/17 측정: 10건이 몰릴 때 AI 앞 대기(`lock_wait_ms`) 평균 82ms, 큐 대기는 뒤 건일수록 늘어 최대 약 1초 (06 1-7)
 - AI 서버의 400(`NOT_IMAGE` 등)·500(`INFERENCE_FAILED`, 12/14)이 Django에서 502 `AI_BAD_RESPONSE`로 바뀐다. ✅ 12/14 A-2(김주한 f1be852): 메시지에 원래 상태 코드와 code가 같이 붙는다 — 예: "AI 서버 오류 응답 (HTTP 500 INFERENCE_FAILED)". 응답 `code`는 502 `AI_BAD_RESPONSE` 그대로
 - ⚠ 더미 모드 결과도 `kimchi_yolo_v4_1s` 이름으로 DB에 저장돼 통계에 섞인다. Django가 `mode`를 확인하지 않음 [미정]. 12/14부터 AI 서버 응답에 `mode`(`yolo`/`dummy`)가 있으니 **시연·점검 전에 `/health`가 `"mode": "yolo"`인지 먼저 확인**한다. 12/14 재현(김주한): `KIMCHI_MODEL_PATH` 없이 켜고 검사 → 201 NG, 검출 3개가 `kimchi_yolo_v4_1s`로 저장. 이때 관리자 통계 `ops.ai_server`도 `"ok"`로 보인다 (`_ai_server_status()`가 `mode`를 보지 않음)
 
-실패 응답 (503)
+실패 응답 (503, 12/16 — 대기열에 넣지 못함)
 
 ```json
-{"error": {"code": "AI_SERVER_DOWN", "message": "AI 서버에 연결할 수 없습니다"}}
+{"error": {"code": "QUEUE_UNAVAILABLE", "message": "검사 대기열에 연결할 수 없습니다"}}
 ```
+
+- 12/17 확인(김도은): Redis를 끈 상태에서 503은 나오지만 응답까지 **약 7.8초** 걸린다 (Celery가 브로커 연결을 다시 시도하는 시간). [확인 필요] 바로 알리도록 연결 대기 시간을 줄일지
+
+### API-14. `inspect_status` — 검사 상태 조회 (12/16)
+
+`GET /inspector/inspect/<job_id>/` — 화면(`waitForResult()`)이 1초마다 부른다. 본인 요청만 볼 수 있다 (남의 `job_id`는 404).
+
+| Job 상태 | 응답 (모두 200) |
+| --- | --- |
+| PENDING (대기열에서 기다리는 중) | `{"job_id": "…", "status": "PENDING"}` |
+| RUNNING (worker가 검사하는 중) | `{"job_id": "…", "status": "RUNNING"}` |
+| SUCCESS | API-04의 200 결과 본문 + `"status": "SUCCESS"` (`already_inspected: false`) |
+| SUCCESS인데 결과가 없음 | `{"job_id", "status": "FAILED", "error": {"code": "RESULT_MISSING", …}}` (정상이면 생기지 않음, Mart V6 검증 항목) |
+| FAILED | `{"job_id", "status": "FAILED", "error": {"code": "INSPECT_FAILED", "message": "검사에 실패했습니다. 잠시 후 다시 시도해 주세요"}}` |
+
+- 실패 이유는 DB에 저장하지 않는다. 원인은 worker 로그 `task_failed`의 `error_code`로 찾는다 (같은 `job_id`, 07 로그 규약).
+- 화면은 60번(약 60초) 조회해도 끝나지 않으면 "결과 다시 확인" 버튼(`recheck_btn`)을 보여 준다. 401·403·404는 바로 멈추고, 연결 오류는 3번 연속이면 멈춘다 (6-2).
+- [확인 필요] SUCCESS 응답에 `durations_ms`가 없다. 넣으면 실험 스크립트(`scripts/load_test.py`)가 건별 7구간을 바로 기록할 수 있다.
 
 ### API-05. `signup` — 회원가입 (`reg_account`)
 
@@ -574,7 +608,10 @@ async function runInspect() {
 | `page_info` (12/14) | `<span>` | — | `loadImageList()` 안에서 `page / total_pages` 표시 | 없음 |
 | `img_search` (12/15) | `<input type="search">` | input (0.3초 기다림) | `runSearch()` → `showSearchPage()` (파일명에 글자가 들어 있으면, 20장씩 나눠 표시, "검색 n장") | API-03 (전체, 화면에서 거름 — 200장 넘으면 서버 `?q=` 검토) |
 | `img_prev`, `img_next` (12/15) | `<button type="button">` ◀ ▶ | click | `moveImage(∓1)` (페이지 끝이면 앞·뒤 페이지로 넘어감, 맨 처음·맨 끝에서 막힘) | API-03 `?page=` (페이지를 넘을 때만) |
-| `ai_btn` | `<button type="button">` | click | `runInspect()` → `showResult()` (12/15: 누른 순간의 이미지로 결과를 저장·표시, 그 사이 다른 이미지를 골랐으면 화면은 그대로. 목록이 기억하는 판정도 바꿔 다시 고르면 저장된 결과가 나옴) | API-04 |
+| `ai_btn` | `<button type="button">` | click | `runInspect()` → 202면 `waitForResult()`(1초마다, 최대 60번) → `showResult()` / 200이면 바로 `showResult()` (12/16 비동기. 12/15: 누른 순간의 이미지로 결과를 저장·표시) | API-04 → API-14 |
+| `job_state` (12/16) | `<p class="badge">` | — | `showJobState()` — PENDING "검사 순서를 기다리는 중"(대기열 n초째) / RUNNING "이물검사 진행 중…"(처리 중 n초째), 끝나면 걸린 시간 | 없음 |
+| `recheck_btn` (12/16) | `<button type="button">` | click | `recheckResult()` — 60초를 넘겨 멈춘 검사를 다시 조회 | API-14 |
+| (업로드 확인, 12/16) | — | — | `uploadImages()`에서 새 사진이 100장(`UPLOAD_MAX_FILES`)을 넘으면 "한 번에 100장까지 올릴 수 있어요" 안내 (Django 기본 제한 `DATA_UPLOAD_MAX_NUMBER_FILES` = 100) | 없음 |
 | `ai_img` | `<canvas>` | — | `drawBoxes(detections)` | 없음 |
 | `class_list` | `<ul>` | — | `showClassList(items, detections)` (12/15 기준 미달 회색 줄 `li.below`) | 없음 |
 | `class_all` | `<p>` | — | `showResult()` 안에서 서버 `class_all.message` 그대로 표시 (12/15) | 없음 |
@@ -613,7 +650,8 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 | 실행 | `KIMCHI_MODEL_PATH=…/kimchi_yolo_v4_1s.pt uvicorn main:app --port 8001` (127.0.0.1), 문서 `http://127.0.0.1:8001/docs`. 코드 `feature/drf-setup` 21eaf4d (12/14) |
 | 가중치 | ✅ 12/9 **`kimchi_yolo_v4_1s.pt`** (`handoff_v4_1s.zip`, 김도은 → 김주한, Git 없음, 타일 안 씀). 예전 `final_best.pt`에서 교체. 12/14부터 경로는 **환경변수 `KIMCHI_MODEL_PATH`로만** 받는다 (코드 안 기본 경로 없음, F-1). 없으면 **더미 모드** |
 | 추론 설정 | 입력 해상도 `IMGSZ = 1920` (학습·평가와 같음), **`CONF_MIN = 0.10` 미만 검출만 버림** (판정 기준 0.50·병해 0.20은 Django가 적용 — 병해 0.20도 이 범위 안이라 ai_service 수정 불필요). 같은 클래스 포함 박스 정리: 작은 박스가 큰 박스 안에 80% 이상(`CONTAIN_RATIO`) 들어가면 신뢰도 높은 박스만 남김 (12/15 B안 `remove_contained`, 김도은 8755944, 판정 결과는 같음, 검출 개수는 줄 수 있음. 다른 클래스끼리는 [보류]) |
-| 동시 처리 | 한 번에 1장 (lock). GPU가 있으면 자동 사용 |
+| 동시 처리 | 한 번에 1장 (lock). GPU가 있으면 자동 사용. 12/16 Docker 이미지는 **CPU판 PyTorch**이고 compose에 GPU 설정이 없어 항상 CPU로 돈다 (`/health` `"device":"CPU"`, 선정 이유는 06 1-7) |
+| 로그 (12/16~17) | `시각(+09:00) 레벨 fastapi 이벤트 key=value` 한 줄. `model_ready`, `predict_received`, `predict_start`(`lock_wait_ms`), `predict_end`(`inference_ms`, `duration_ms`), `predict_error` 등. 요청 헤더 `X-Job-Id`를 읽어 `job_id`로 찍는다 (김주한 1a84973, 시각 0b00cf3) |
 | Django 대기 시간 | ✅ `/predict` 5초 (`TIMEOUT_SEC`), `/health` 2초 (`HEALTH_TIMEOUT_SEC`, 12/14 A-1 `f1be852`) — health를 기다리느라 관리자 통계가 5초씩 멈추지 않게 |
 | 모델 키 | ✅ 12/9 **`MODEL_KEY = "kimchi_yolo_v4_1s"`** (예전 `kimchi_yolo_v1`) — DB AIModel에 같은 `model_key`가 반드시 있어야 함 (migration 0009). 없으면 Django가 502 `AI_BAD_RESPONSE`. 12/14 응답 예시도 `kimchi_yolo_v4_1s`로 바꿈 |
 | 응답 `mode` | ✅ 12/14 (F-2) — `/health`·`/predict` 응답에 `"mode": "yolo"`(실제 추론) / `"dummy"`(더미) |
@@ -621,7 +659,7 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 
 ### AI-01. `/predict`
 
-요청: `multipart/form-data`, `file` = 이미지 1장
+요청: `multipart/form-data`, `file` = 이미지 1장. 헤더 `X-Job-Id`(선택, 12/17) = InspectionJob `id` — worker가 보내고, AI 서버 로그를 같은 `job_id`로 잇는 데만 쓴다 (권지현 9e92e69, 김주한 패치)
 
 응답 (200)
 
@@ -741,3 +779,4 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 | v0.8 | 2026-12-14 | 12/14 코드(`feature/drf-setup` da22e7e) 확인: **12/10** Device 삭제(0절·API-02·API-09·4절·공통 오류·6-3, `DEVICE_NOT_REGISTERED` 취소선), 삭제 규칙 PROTECT·예전 모델 INACTIVE(0절·체크리스트 16), `ko-kr`(공통 오류·체크리스트 15), API-03 `?page=`·`PAGE_NOT_FOUND`, Signup 비밀번호 255, S-3 `latest_success_event()`, PENDING 남지 않게(API-04 6번), Mart는 Silver를 읽고 V8·V9로 화면 숫자와 비교, API-12·13 ⬜ → ✅ / **12/14** U-5 페이지 이동 화면(1절·API-02·API-03·6-2, id 4개), V-4 JWT 로그아웃 안내 [보류], AI 서버 `KIMCHI_MODEL_PATH` 필수·응답 `mode`·500 `INFERENCE_FAILED`(7절), 그 밖의 요청 오류 502, 응답 예시 `kimchi_yolo_v4_1s`, 코드 확인 표에 README·`.env.example` `DEVICE_CODE` ⚠ | 권지현 |
 | v0.9 | 2026-12-15 | **12/15 최종 점검 뒤 코드(a2eb236) 반영**: 첫 주소 `/` → `/inspector/`(API-01), 업로드 사진 선택·`folder_name` `upload` 고정·서버 중복 확인 `skipped`·`skipped_names`·전부 건너뛰면 200(1절·2절·요약·API-02·6-1·6-2), `class_all.below_threshold`와 판정별 문구(API-04), 409와 저장된 결과 순서(API-04 4번), 예전 refresh 재사용(API-13), 6-2 `img_search`·`img_prev`·`img_next`·`ai_btn`·`class_list`, 6-3 A-7 ACTIVE만·막대 툴팁, AI-01 같은 클래스 포함 박스 정리(김도은 v0.5.2 내용 옮김), 코드 확인 표 A-1·A-2·`.env.example`·README ✅. 12/15 오전 v0.5 바탕으로 덮어써진 파일(4c475f1·1b5a00f)을 v0.8로 되돌린 뒤 합침 — 두 커밋의 내용(`mode`·`KIMCHI_MODEL_PATH`·`CONTAIN_RATIO`)은 v0.8에 있거나 이번에 옮김 | 권지현 (API 대조: 52개 요청) |
 | v0.9.1 | 2026-12-16 | 12/15 `4c475f1`에서 빠진 김주한 수정 다시 반영 (그 커밋은 실수로 예전 v0.5 파일을 올림): API-04 CPU 5초 항목 해소(#13), 더미 결과 저장 재현 근거, 7절 Django 대기 시간(health 2초), 오류 표에 원래 code가 붙는 메시지(400 NOT_IMAGE·FILE_REQUIRED, 422)·health 504 행, 체크리스트 #14 갱신 | 김주한 |
+| v0.10 | 2026-12-17 | **10회차 비동기 반영** (코드 `feature/drf-setup` 0b00cf3·4a937e4·a66a93c): API-04 `inspect`를 202 접수로(처리 순서·응답·요약), API-14 `inspect_status` 상태 조회·API-15 Django `/health/` 추가(엔드포인트 15개·path 14개), 공통 오류에 503 `QUEUE_UNAVAILABLE`·404 `JOB_NOT_FOUND`, 상태 조회 실패 본문 `INSPECT_FAILED`·`RESULT_MISSING`, AI-01 `X-Job-Id` 헤더, 7절 동시 처리(worker 2개·AI lock)·CPU 실행·로그, 6-2 `job_state`·`recheck_btn`·`waitForResult()` | 권지현 (김주한 인수인계 4절 대신) |
