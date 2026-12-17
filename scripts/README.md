@@ -70,7 +70,7 @@ python scripts/smoke_test.py all        "/사진폴더"   # 넷을 차례로
 | 조건 | 사람이 할 일 | 기대 결과 |
 |---|---|---|
 | `normal` | 없음 | 202 → SUCCESS |
-| `ai-slow` | `docker update --cpus 0.5 kimchi_fastapi` | 202 → SUCCESS (시간만 증가) |
+| `ai-slow` | `docker update --cpus 1 kimchi_fastapi` | 202 → SUCCESS (시간만 증가) |
 | `ai-down` | `docker compose stop fastapi` | 202 → FAILED |
 | `redis-down` | `docker compose stop redis` | **503** (202가 나오면 안 됨) |
 
@@ -139,6 +139,8 @@ docker compose logs worker | grep "<job_id>"
 | 모델 | `kimchi_yolo_v4_1s`, `mode: yolo` |
 | `smoke_test.py normal` | **PASS 1/1** — 접수 115.6ms, 결과까지 1,072.7ms, 판정 NG / 검출 6개 |
 | `load_test.py --count 5` | **5/5 SUCCESS** — 접수 평균 64.4ms, 완료 평균 1,022.2ms / 최대 1,291.8ms. 1건만 16.9ms인 것은 조회 간격(1초)에 처음 걸린 것이고 실제 추론 시간이 아님 |
+| `smoke_test.py ai-slow` | **PASS** — `--cpus 1`에서 2,089ms (normal 1,073ms의 약 2배), 판정 NG / 검출 6개 그대로. `--cpus 0.5`는 5초를 넘겨 AI_TIMEOUT으로 FAILED, `--cpus 2`는 1,075ms로 변화 없음 |
+| `smoke_test.py ai-down` | **PASS** — FAILED로 끝나고 가짜 OK·NG 없음 |
 
 접수(202)와 결과 조회가 나뉘어 동작하는 것까지 확인했습니다. 시나리오 실험은 12/18에 진행합니다.
 
