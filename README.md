@@ -120,7 +120,7 @@ docker compose run --rm django python manage.py createsuperuser
 curl http://127.0.0.1:8001/health
 ```
 
-`"mode":"yolo"`가 나와야 합니다. `"mode":"dummy"`면 모델 경로가 틀린 것이고, 이때 검사하면 **가짜 결과가 저장**됩니다. `.env`의 `KIMCHI_MODEL_DIR`·`KIMCHI_MODEL_FILE`을 고친 뒤 `docker compose up -d --force-recreate fastapi`를 실행합니다.
+`"mode":"yolo"`가 나와야 합니다. Django 쪽은 `curl http://127.0.0.1:8000/health/`로 DB·Redis가 모두 `ok`인지 봅니다. `"mode":"dummy"`면 모델 경로가 틀린 것이고, 이때 검사하면 **가짜 결과가 저장**됩니다. `.env`의 `KIMCHI_MODEL_DIR`·`KIMCHI_MODEL_FILE`을 고친 뒤 `docker compose up -d --force-recreate fastapi`를 실행합니다.
 
 | 화면 | 주소 |
 |---|---|
@@ -139,9 +139,10 @@ curl http://127.0.0.1:8001/health
 | POST | `/accounts/login/` | 로그인 (세션) |
 | POST | `/inspector/images/` | 사진 업로드 (form-data `images`, `folder_name`) |
 | GET | `/inspector/images/` | 올린 사진 목록 |
-| POST | `/inspector/inspect/` | 검사 접수 → **202** `{job_id, request_id, status: "PENDING"}` |
+| POST | `/inspector/inspect/` | 검사 접수 → **202** `{job_id, status: "PENDING"}` |
 | GET | `/inspector/inspect/<job_id>/` | 검사 상태·결과 조회 |
 | GET | `/dashboard/stats/` | 대시보드 통계 |
+| GET | `/health/` | Django가 DB·Redis에 닿는지 (`ok`/`fail`, 로그인 없음) |
 
 | 응답 | 뜻 |
 |---|---|
