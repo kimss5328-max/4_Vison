@@ -51,7 +51,9 @@ def check_health():
     return _call_ai("GET", "/health", timeout=HEALTH_TIMEOUT_SEC)
 
 
-def request_predict(image):
-    """업로드된 이미지를 AI 서버 /predict로 보내고 결과 JSON을 받음"""
+def request_predict(image, job_id=None):
+    """업로드된 이미지를 AI 서버 /predict로 보내고 결과 JSON을 받음
+    job_id: InspectionJob.id — 있으면 X-Job-Id 헤더로 보내 AI 서버 로그와 같은 ID로 잇는다 (12/16 TODO 31·규약 8-4)"""
     files = {"file": (image.name, image.read(), image.content_type)}
-    return _call_ai("POST", "/predict", files=files)
+    headers = {"X-Job-Id": str(job_id)} if job_id else None   # (12/16) 없으면 헤더 없이 (기존과 같음)
+    return _call_ai("POST", "/predict", files=files, headers=headers)

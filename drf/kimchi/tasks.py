@@ -49,7 +49,7 @@ def run_inspection(self, job_id):
         upload = read_image_for_ai(job.image)
 
         ai_started = perf_counter()
-        result = request_predict(upload)          # 실패하면 ApiError
+        result = request_predict(upload, job_id=job.id)   # 실패하면 ApiError / (12/16) X-Job-Id 헤더로 AI 서버 로그와 연결
         ai_http_ms = elapsed_ms(ai_started)
 
         ai_model = AIModel.objects.filter(model_key=result.get("model_key")).first()
