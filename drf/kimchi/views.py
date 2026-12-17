@@ -441,3 +441,17 @@ def dashboard_stats(request):
             "ai_server": _ai_server_status(),
         },
     })
+
+
+# ── Django 상태 확인 — GET /health/ (12/17 TODO ①, 12-2 1절) ──────────
+from .health import check_services   # noqa: E402  (229줄 .inspection 과 같은 방식: 쓰는 자리 가까이)
+
+
+def health(request):
+    """GET /health/ — Django가 PostgreSQL·Redis에 닿는지 확인
+
+    감시 도구가 부르는 주소라 로그인 없이 연다. 하나라도 안 되면 503.
+    DRF를 거치지 않고 JsonResponse로 바로 돌려준다 (/inspector/·/dashboard/와 같은 방식)
+    """
+    body, status_code = check_services()
+    return JsonResponse(body, status=status_code)

@@ -1,6 +1,6 @@
 (drf) user1@DESKTOP-5CSPC5F:~/subject13/4_Vison/drf$ python manage.py check
 System check identified no issues (0 silenced).
-(drf) user1@DESKTOP-5CSPC5F:~/subject13/4_Vison/drf$ TOKEN=$(curl -s -X POST http://127.0.0.1:8000/api/accounts/token/ -H "Content-Type: application/json" -d '{"username":"worker01","password":"kimchi1234!"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['access'])") && echo "토큰 길이: ${#TOKEN}"
+(drf) user1@DESKTOP-5CSPC5F:~/subject13/4_Vison/drf$ TOKEN=$(curl -s -X POST http://127.0.0.1:8000/api/accounts/token/ -H "Content-Type: application/json" -d '{"username":"worker01","password":"<비밀번호>"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['access'])") && echo "토큰 길이: ${#TOKEN}"
 토큰 길이: 231
 (drf) user1@DESKTOP-5CSPC5F:~/subject13/4_Vison/drf$ curl -s -o /tmp/inspect.json -w "HTTP %{http_code}\n" -X POST http://127.0.0.1:8000/inspector/inspect/ -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"image_id": 2}' && python3 -m json.tool --no-ensure-ascii /tmp/inspect.json
 HTTP 201

@@ -81,6 +81,7 @@ python manage.py runserver 8000
 | API-11 | POST | `/api/ai/predict/` | 로그인 | 이미지 1장을 AI 서버로 보내 검출 결과 확인 (저장 안 함, 연결 확인용) |
 | API-12 | POST | `/api/accounts/token/` | 누구나 | JWT 발급 (`access`, `refresh`, `username`, `is_director`) |
 | API-13 | POST | `/api/accounts/token/refresh/` | 누구나 | JWT 재발급 |
+| 운영 | GET | `/health/` | 누구나 | Django 상태 확인 — PostgreSQL·Redis 연결 `ok`/`fail`, 하나라도 안 되면 503. 감시 도구용이라 로그인 없음 (12/17). API 번호는 미정 |
 
 오류 응답 형식 (모든 API 공통):
 

@@ -14,6 +14,8 @@ app_name = "kimchi"
 
 urlpatterns = [
     path("", RedirectView.as_view(url="/inspector/")),      # 첫 주소 → 사용자 페이지 (12/15)
+    # 상태 확인 — 감시 도구용, 로그인 없음 (12/17 TODO ①, 12-2 1절)
+    path("health/", views.health, name="health"),
     # 사용자 페이지
     path("inspector/", views.inspector, name="inspector"),                  # 1 GET  HTML
     path("inspector/images/", views.ImageView.as_view(), name="images"),    # 2 POST 업로드 / 3 GET 목록

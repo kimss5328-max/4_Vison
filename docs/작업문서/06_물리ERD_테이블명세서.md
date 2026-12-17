@@ -63,8 +63,8 @@
 | request_id   | VARCHAR        | 64  | UK                                 | 불가   |             | 중복 클릭 방지용 요청 키                                     |
 | user_id      | BIGINT         |     | FK → kimchi_user.id                | 불가   |             | 요청 사용자 (PROTECT, 12/10)                             |
 | image_id     | BIGINT         |     | FK → kimchi_uploadedimage.id       | 불가   |             | 검사 이미지 (PROTECT, 12/10)                             |
-| status       | VARCHAR        | 7   |                                    | 불가   | 'PENDING'   | PENDING, SUCCESS, FAILED                           |
-| durations_ms | JSONB          |     |                                    | 허용   |             | 예: {"ai_http": 420, "inference": 14, "total": 510} |
+| status       | VARCHAR        | 7   |                                    | 불가   | 'PENDING'   | PENDING(대기열), RUNNING(worker 처리 중, 12/16 migration 0012), SUCCESS, FAILED |
+| durations_ms | JSONB          |     |                                    | 허용   |             | ms. 12/16부터 예: {"queue_wait": 75.9, "ai_http": 264.8, "inference": 149.2, "save": 10.1, "total": 297.9} (`queue_wait`·`save` 추가) |
 | created_at   | TIMESTAMPTZ    |     |                                    | 불가   | 저장 시각       | 요청 시간                                              |
 
 ### kimchi_inferenceevent — 검사 결과 1건
@@ -135,7 +135,7 @@ summary 예시
 | UNIQUE | kimchi_inferenceevent  | job_id                  | 같은 값 중복 불가                    | 요청 1건에 결과 1건만                        |
 | UNIQUE | kimchi_aimodel         | model_key               | 같은 값 중복 불가                    | 모델 구분                                |
 | ~~UNIQUE~~ | ~~kimchi_device~~  | ~~device_code~~         | 12/10 삭제                     |                                      |
-| CHECK  | kimchi_inspectionjob   | status                  | PENDING, SUCCESS, FAILED 중 하나 | 상태값 표준화                              |
+| CHECK  | kimchi_inspectionjob   | status                  | PENDING, RUNNING, SUCCESS, FAILED 중 하나 (12/16 0012) | 상태값 표준화                              |
 | CHECK  | kimchi_inferenceevent  | decision                | OK, NG, UNKNOWN 중 하나          | 판정값 표준화                              |
 | CHECK  | kimchi_inferenceevent  | threshold               | 0 이상 1 이하                     | 잘못된 기준값 방지                           |
 | CHECK  | kimchi_detectionresult | confidence              | 0 이상 1 이하                     | 잘못된 신뢰도 방지                           |
@@ -251,3 +251,4 @@ ERD : [lucidchart_4조_김치이물검출라벨링테이블](https://lucid.app/l
 | 12 | 6-1 kimchi_aimodel, 6-1 summary 예시 | `model_key` 예시를 `kimchi_yolo_v4_1s`로 (migration 0009), V2 SKIP 예시에 12/10 상태 메모 | 12/10 코드(`feature/drf-setup` f52117d, df0ea9b)와 맞춤 | 2026-12-10 | 권지현 |
 | 13 | 공통 기준, 6-1, 6-2, 6-3 | `kimchi_device`·`device_id`와 UNIQUE·CHECK 취소선, ERD는 `%%` 주석, 테이블 7개·FK 6개, FK마다 PROTECT/CASCADE 표시, AIModel v1 INACTIVE | 12/10 코드 (2e0838f, migration 0010·0011) | 2026-12-14 | 권지현 |
 | 14 | 6-1 kimchi_martsnapshot summary | `source` `silver`, `missing_silver_days`, V2 PASS·V8 예시, 검증 V1~V9 | 12/10 코드 (55cd50c, Mart가 Silver 읽기) | 2026-12-14 | 권지현 |
+| 15 | 6-1 kimchi_inspectionjob, 6-2 CHECK | `status` RUNNING(0012), CHECK 4가지, `durations_ms` 예시에 `queue_wait`·`save` | 12/16 10회차 비동기 (48a6281·4a937e4) | 2026-12-16 | 권지현 |
