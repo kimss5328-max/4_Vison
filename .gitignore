@@ -26,3 +26,13 @@ backup/
 *.pth
 *.onnx
 *.engine
+
+# Django / DRF
+db.sqlite3
+media/
+lake/
+*.parquet
+
+# 학습·실험 산출물
+runs/
+*.log

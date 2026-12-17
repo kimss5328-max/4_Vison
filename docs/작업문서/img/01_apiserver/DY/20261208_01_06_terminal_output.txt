@@ -1,0 +1,24 @@
+[2026-12-08 PC1 터미널 출력 기록 — 사용자가 붙여 준 원문 그대로, 캡처 이미지 아님]
+
+=== 01 구현 확인 (check + commit) ===
+user1@DESKTOP-5CSPC5F:~/subject13/4_Vison$ cd ~/subject13/4_Vison/drf && source .venv/bin/activate && python manage.py check && git log --stat -1
+System check identified no issues (0 silenced).
+commit 061a9e7d949aea27b6f22057c1fc655536c43544 (HEAD -> feature/drf-setup, origin/feature/drf-setup, feature/jwt-auth)
+Author: boostcode001 <9836dong14@gmail.com>
+Date:   Tue Dec 8 12:39:18 2026 +0900
+
+    feat(accounts): JWT 토큰 발급·재발급(access 5분/refresh 10분), 세션 10분, health·predict 로그인 필요
+
+ drf/accounts/__init__.py            |  0
+ drf/accounts/admin.py               |  3 +++
+ drf/accounts/apps.py                |  6 ++++++
+ (이하 생략 — 총 13개 파일, 87줄 추가·3줄 삭제)
+
+=== 06 업로드 → DB 원본 저장 시간 ===
+$ curl -s -X POST http://127.0.0.1:8000/inspector/images/ -H "Authorization: Bearer $TOKEN" -F folder_name=db_check -F images=@/tmp/db_check.png
+{"count":1,"images":[{"id":1,"folder_name":"db_check","original_name":"db_check.png","file_path":"/media/inspector/2026/12/08/db_check.png","uploaded_at":"2026-12-08T12:31:22.764127+09:00","decision":null}]}
+
+$ python manage.py shell -c "...SELECT id, user_id, folder_name, original_name, uploaded_at FROM kimchi_uploadedimage..."
+(1, 1, 'db_check', 'db_check.png', datetime.datetime(2026, 12, 8, 3, 31, 22, 764127))
+
+→ DB(UTC 03:31:22.764127) = 응답·화면(KST 12:31:22.764127+09:00), 같은 1건 (07 화면 캡처와 짝)

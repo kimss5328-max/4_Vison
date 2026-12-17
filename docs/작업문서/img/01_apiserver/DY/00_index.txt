@@ -1,0 +1,14 @@
+﻿파일 이름 | 내용
+20261208_00_DB_accounts_admin01_director.png | DB 계정 생성, admin01 관리자 설정
+20261208_02_401_no_login_health.png | 비로그인 health 401
+20261208_02b_401_no_login_stats.png | 비로그인 stats 401
+20261208_03_200_token_worker01.png | worker01 토큰 발급 200
+20261208_03b_401_LOGIN_FAILED_wrong_password.png | 틀린 비밀번호 401 LOGIN_FAILED
+20261208_04a_200_session_login_worker01.png | worker01 세션 로그인 200
+20261208_04_403_worker_stats.png | 작업자 stats 403
+20261208_05_200_admin_stats_1.png | 관리자 stats 200 (윗부분)
+20261208_05_200_admin_stats_2_ops.png | 관리자 stats 200 (ops 부분)
+20261208_07_screen_image_list_uploaded_at.png | 화면 이미지 목록 업로드 시간 (DB와 같은 값)
+20261208_08a_200_token_for_refresh.png | 재발급용 토큰 발급 200
+20261208_08_200_token_refresh.png | 토큰 재발급 200
+20261208_01_06_terminal_output.txt | 01 구현확인·06 DB 저장시간 터미널 출력(텍스트, 캡처 아님)

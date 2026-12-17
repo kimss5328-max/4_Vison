@@ -1,0 +1,252 @@
+(drf) user1@DESKTOP-5CSPC5F:~/subject13/4_Vison/drf$ python manage.py check
+System check identified no issues (0 silenced).
+(drf) user1@DESKTOP-5CSPC5F:~/subject13/4_Vison/drf$ TOKEN=$(curl -s -X POST http://127.0.0.1:8000/api/accounts/token/ -H "Content-Type: application/json" -d '{"username":"worker01","password":"kimchi1234!"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['access'])") && echo "토큰 길이: ${#TOKEN}"
+토큰 길이: 231
+(drf) user1@DESKTOP-5CSPC5F:~/subject13/4_Vison/drf$ curl -s -o /tmp/inspect.json -w "HTTP %{http_code}\n" -X POST http://127.0.0.1:8000/inspector/inspect/ -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"image_id": 2}' && python3 -m json.tool --no-ensure-ascii /tmp/inspect.json
+HTTP 201
+{
+    "already_inspected": false,
+    "event_id": "evt-5f7fc57d-f60b-4f5e-ac16-82f1a017632a",
+    "decision": "NG",
+    "threshold": 0.5,
+    "recorded_at": "2026-12-09T16:38:05.286751+09:00",
+    "detections": [
+        {
+            "class_id": 1,
+            "label": "플라스틱·돌·금속류",
+            "confidence": 0.9416,
+            "box": [
+                2163,
+                746,
+                2356,
+                877
+            ],
+            "is_valid": true
+        },
+        {
+            "class_id": 1,
+            "label": "플라스틱·돌·금속류",
+            "confidence": 0.9395,
+            "box": [
+                1288,
+                855,
+                1437,
+                1100
+            ],
+            "is_valid": true
+        },
+        {
+            "class_id": 1,
+            "label": "플라스틱·돌·금속류",
+            "confidence": 0.9297,
+            "box": [
+                2487,
+                947,
+                2657,
+                1089
+            ],
+            "is_valid": true
+        },
+        {
+            "class_id": 1,
+            "label": "플라스틱·돌·금속류",
+            "confidence": 0.8889,
+            "box": [
+                1942,
+                955,
+                2053,
+                1153
+            ],
+            "is_valid": true
+        },
+        {
+            "class_id": 0,
+            "label": "나뭇잎·종이류",
+            "confidence": 0.8072,
+            "box": [
+                3307,
+                259,
+                3397,
+                954
+            ],
+            "is_valid": true
+        },
+        {
+            "class_id": 5,
+            "label": "병해·갈변",
+            "confidence": 0.5307,
+            "box": [
+                1995,
+                2076,
+                2202,
+                2162
+            ],
+            "is_valid": true
+        },
+        {
+            "class_id": 5,
+            "label": "병해·갈변",
+            "confidence": 0.488,
+            "box": [
+                4792,
+                240,
+                4847,
+                294
+            ],
+            "is_valid": true
+        },
+        {
+            "class_id": 5,
+            "label": "병해·갈변",
+            "confidence": 0.4507,
+            "box": [
+                976,
+                872,
+                1078,
+                949
+            ],
+            "is_valid": true
+        },
+        {
+            "class_id": 5,
+            "label": "병해·갈변",
+            "confidence": 0.4266,
+            "box": [
+                976,
+                863,
+                1122,
+                949
+            ],
+            "is_valid": true
+        },
+        {
+            "class_id": 5,
+            "label": "병해·갈변",
+            "confidence": 0.4094,
+            "box": [
+                2003,
+                2100,
+                2169,
+                2159
+            ],
+            "is_valid": true
+        },
+        {
+            "class_id": 5,
+            "label": "병해·갈변",
+            "confidence": 0.365,
+            "box": [
+                2402,
+                1760,
+                2525,
+                1866
+            ],
+            "is_valid": true
+        },
+        {
+            "class_id": 5,
+            "label": "병해·갈변",
+            "confidence": 0.3014,
+            "box": [
+                1711,
+                2277,
+                1771,
+                2408
+            ],
+            "is_valid": true
+        },
+        {
+            "class_id": 5,
+            "label": "병해·갈변",
+            "confidence": 0.2559,
+            "box": [
+                2398,
+                1762,
+                2528,
+                1910
+            ],
+            "is_valid": true
+        },
+        {
+            "class_id": 0,
+            "label": "나뭇잎·종이류",
+            "confidence": 0.1895,
+            "box": [
+                3351,
+                255,
+                3396,
+                858
+            ],
+            "is_valid": false
+        },
+        {
+            "class_id": 5,
+            "label": "병해·갈변",
+            "confidence": 0.1812,
+            "box": [
+                1971,
+                1835,
+                2027,
+                1852
+            ],
+            "is_valid": false
+        },
+        {
+            "class_id": 5,
+            "label": "병해·갈변",
+            "confidence": 0.1367,
+            "box": [
+                1952,
+                1833,
+                2027,
+                1854
+            ],
+            "is_valid": false
+        },
+        {
+            "class_id": 5,
+            "label": "병해·갈변",
+            "confidence": 0.1296,
+            "box": [
+                1713,
+                2273,
+                1771,
+                2355
+            ],
+            "is_valid": false
+        },
+        {
+            "class_id": 5,
+            "label": "병해·갈변",
+            "confidence": 0.1126,
+            "box": [
+                2023,
+                2093,
+                2184,
+                2156
+            ],
+            "is_valid": false
+        }
+    ],
+    "class_list": [
+        {
+            "class_id": 0,
+            "label": "나뭇잎·종이류",
+            "count": 1
+        },
+        {
+            "class_id": 1,
+            "label": "플라스틱·돌·금속류",
+            "count": 4
+        },
+        {
+            "class_id": 5,
+            "label": "병해·갈변",
+            "count": 8
+        }
+    ],
+    "class_all": {
+        "total": 13,
+        "message": "이물 13개가 검출되었습니다"
+    }
+}
