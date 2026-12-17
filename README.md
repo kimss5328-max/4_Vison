@@ -1,9 +1,12 @@
 # 조각김치 이물검출 검사 서비스
 
-학습한 이물검출 모델을 웹 서비스로 연결하는 저장소입니다.
-Django(DRF)가 요청을 받아 AI 서버(FastAPI)를 호출하고, 결과를 돌려줍니다.
+학습한 이물검출 모델(YOLO)을 웹 검사 서비스로 연결하는 저장소입니다.
+검사 화면에서 사진을 올리면 Django(DRF)가 검사 요청을 접수하고, Celery worker가 AI 서버(FastAPI)에 추론을 맡긴 뒤 결과를 DB에 저장합니다. 화면은 결과가 나올 때까지 상태를 조회해 판정(OK·NG)과 검출된 이물을 보여 줍니다.
 
-> 교과 7 라벨링 프로그램(`subject7_kimchi_labeling/`)은 이 브랜치에서 제외했습니다. 필요하면 `main` 브랜치에서 확인하세요.
+> **교과 7·8 최종본(10/21)은 [`kimchi_78/`](kimchi_78/) 폴더에 있습니다.**
+> 교과 7 라벨링 프로그램(`subject7_kimchi_labeling`)과 교과 8 객체검출 모듈(`subject8_kimchi_detection`) 10/21 발표 시점 그대로입니다.
+> 시연 동영상: https://www.youtube.com/watch?v=P24SH9Q0_8k
+> 이후 모델 실험(v4_1s 등)은 [`model/subject8_kimchi_detection/`](model/subject8_kimchi_detection/)에서 이어집니다.
 
 ---
 
@@ -11,94 +14,141 @@ Django(DRF)가 요청을 받아 AI 서버(FastAPI)를 호출하고, 결과를 �
 
 ```text
 4_Vison/
+├─ drf/                     Django + DRF 서버 (포트 8000)
+│  ├─ config/               설정(settings.py)·주소(urls.py)·Celery 설정
+│  ├─ kimchi/               검사 화면·업로드·검사 접수·상태 조회·대시보드, worker 작업(tasks.py)
+│  ├─ accounts/             토큰 발급 (장치 연결용)
+│  └─ ai_gateway/           AI 서버 호출 담당
+├─ ai_service/              FastAPI AI 서버 (포트 8001, YOLO 추론)
 ├─ model/
-│  └─ subject8_kimchi_detection/   YOLO 학습·평가 코드 (교과 8)
-├─ drf/                            Django + DRF 서버 (포트 8000)
-│  ├─ config/                      설정(settings.py)·주소(urls.py)
-│  ├─ kimchi/                      사용자(User) 등 검사 데이터
-│  └─ ai_gateway/                  AI 서버 호출 담당
-└─ ai_service/                     FastAPI AI 서버 (포트 8001, 지금은 더미 응답)
+│  └─ subject8_kimchi_detection/   YOLO 학습·평가 코드와 실험 기록
+├─ scripts/                 실험 스크립트 (smoke_test·load_test)
+├─ docs/
+│  ├─ 작업문서/             진행 중 문서 (요구사항·데이터·KPI·ERD·API·실행검증 등)
+│  └─ 최종산출물/           제출용 문서
+├─ kimchi_78/               교과 7·8 최종본 (10/21)
+├─ docker-compose.yml       컨테이너 5개 실행 설정
+└─ .env.example             실행 설정 예시 (복사해서 .env로 사용)
 ```
 
-## 2. 요청 흐름
+## 2. 검사 흐름 (비동기)
 
 ```text
-클라이언트(Postman·curl, 이후 브라우저)
-  → drf/config/urls.py → ai_gateway/urls.py → views.py → services.py
-  → ai_service/main.py (/predict) → JSON 응답
+[검사 화면] 사진 업로드 → 검사 버튼
+   │ POST /inspector/inspect/
+   ▼
+[Django]  검사 요청 저장(PENDING) → Redis 대기열에 넣기 → 202 + job_id 바로 응답
+   │
+   ▼
+[Redis]   대기열
+   │
+   ▼
+[worker]  작업 꺼내기(RUNNING) → AI 서버에 사진 전송 (X-Job-Id)
+   │
+   ▼
+[FastAPI] YOLO 추론 → 검출 결과
+   │
+   ▼
+[worker]  판정(OK·NG) → DB 저장 (SUCCESS / FAILED)
+
+[검사 화면] 1초마다 GET /inspector/inspect/<job_id>/ → 끝나면 결과 표시
 ```
+
+- 상태: `PENDING`(대기) → `RUNNING`(처리 중) → `SUCCESS`(완료) / `FAILED`(실패)
+- 10분 넘게 끝나지 않은 작업은 `FAILED`로 바꿉니다.
+- 모든 로그에 같은 `job_id`가 찍혀서, 화면·Django·worker·AI 서버 로그를 한 건으로 이어 볼 수 있습니다. 로그 시각은 한국 시간(`+09:00`)입니다.
 
 ---
 
-## 3. 처음 세팅 (WSL Ubuntu, Python 3.10 기준)
+## 3. 실행 (Docker)
 
-### 3-1. uv 설치 (한 번만)
+컨테이너 5개로 실행합니다: `db`(PostgreSQL) · `redis` · `fastapi` · `django` · `worker`
 
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-uv --version
-```
-
-### 3-2. Django 서버 세팅
+### 3-1. 설정 파일 만들기 (처음 한 번)
 
 ```bash
-cd drf
-uv venv
-source .venv/bin/activate
-uv pip install -r requirements.txt
 cp .env.example .env
-python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+python3 -c "import secrets; print(secrets.token_urlsafe(50))"
 ```
 
-출력된 키를 `drf/.env`의 `SECRET_KEY='...'` 따옴표 안에 붙여 넣은 뒤:
+`.env`에서 아래 값을 채웁니다.
 
-```bash
-python manage.py migrate
-```
-
-### 3-3. AI 서버 세팅
-
-```bash
-cd ai_service
-uv venv
-source .venv/bin/activate
-uv pip install -r requirements.txt
-```
-
----
-
-## 4. 실행 (터미널 2개)
-
-| 터미널 | 위치 | 명령 |
-|---|---|---|
-| 1 | `ai_service/` | `source .venv/bin/activate` → `uvicorn main:app --port 8001 --reload` |
-| 2 | `drf/` | `source .venv/bin/activate` → `python manage.py runserver 8000` |
-
-서버를 켠 터미널은 닫지 마세요. 닫으면 서버도 꺼집니다.
-
-## 5. 동작 확인 (터미널 3)
-
-```bash
-curl http://127.0.0.1:8000/api/ai/health/
-echo test > /tmp/test.jpg
-curl -F "file=@/tmp/test.jpg" http://127.0.0.1:8000/api/ai/predict/
-```
-
-| 확인 | 기대 결과 |
+| 항목 | 넣을 값 |
 |---|---|
-| health | 200 `{"status":"ok","model_key":"kimchi_yolo_v4_1s","mode":"dummy"}` (가중치 있으면 `"mode":"yolo"`) |
-| predict + 파일 | 200, `detections` 3개 (더미) |
-| predict, 파일 없음 | 400 `FILE_REQUIRED` |
-| AI 서버를 끄고 health | 503 `AI_SERVER_DOWN` |
+| `SECRET_KEY` | 위에서 출력된 키 |
+| `POSTGRES_PASSWORD` | 새 비밀번호 (예전 비밀번호 쓰지 않기) |
+| `KIMCHI_MODEL_DIR` | 모델 파일(.pt)이 있는 폴더. WSL에서는 `/mnt/d/...` 형식 (Windows 경로 `D:\...` 안 됨) |
+| `KIMCHI_MODEL_FILE` | 모델 파일 이름 (예: `kimchi_yolo_v4_1s.pt`) |
+
+> `.env`는 Git에 올리지 않습니다. 모델 파일(.pt)도 이미지에 넣지 않고, 실행할 때 읽기 전용으로 연결합니다.
+
+### 3-2. 빌드하고 켜기
+
+```bash
+docker compose config --quiet          # 설정 문법 확인 (아무것도 안 나오면 정상)
+docker compose build
+docker compose up -d db redis
+docker compose run --rm django python manage.py migrate
+docker compose up -d
+docker compose ps                       # 5개 모두 Up
+```
+
+관리자 계정 (처음 한 번):
+
+```bash
+docker compose run --rm django python manage.py createsuperuser
+```
+
+### 3-3. 자주 쓰는 명령
+
+| 상황 | 명령 |
+|---|---|
+| 코드를 바꾼 뒤 반영 | `docker compose up -d --build django worker fastapi` |
+| `.env`를 바꾼 뒤 반영 | `docker compose up -d --force-recreate` |
+| 로그 보기 | `docker compose logs --no-log-prefix worker fastapi` |
+| 한 건 따라가기 | `docker compose logs --no-log-prefix django worker fastapi \| grep <job_id>` |
+| 멈추기 | `docker compose stop` |
+
+> ⚠️ `docker compose down -v`는 쓰지 않습니다. DB 데이터가 지워집니다.
+> 다른 실습 컨테이너가 8000·8001·5433·6379 포트를 쓰고 있으면 먼저 멈춥니다.
 
 ---
 
-## 6. API 목록
+## 4. 동작 확인
+
+```bash
+curl http://127.0.0.1:8001/health
+```
+
+`"mode":"yolo"`가 나와야 합니다. `"mode":"dummy"`면 모델 경로가 틀린 것이고, 이때 검사하면 **가짜 결과가 저장**됩니다. `.env`의 `KIMCHI_MODEL_DIR`·`KIMCHI_MODEL_FILE`을 고친 뒤 `docker compose up -d --force-recreate fastapi`를 실행합니다.
+
+| 화면 | 주소 |
+|---|---|
+| 검사 화면 | http://127.0.0.1:8000/inspector/ |
+| 대시보드 (관리자) | http://127.0.0.1:8000/dashboard/ |
+| Django 관리자 | http://127.0.0.1:8000/admin/ |
+
+> 한 번에 올릴 수 있는 사진은 100장까지입니다.
+
+---
+
+## 5. 주요 API
 
 | 메서드 | 주소 | 설명 |
 |---|---|---|
-| GET | `/api/ai/health/` | AI 서버 연결 확인 |
-| POST | `/api/ai/predict/` | form-data `file`에 이미지 1장 → 추론 결과 JSON |
+| POST | `/accounts/login/` | 로그인 (세션) |
+| POST | `/inspector/images/` | 사진 업로드 (form-data `images`, `folder_name`) |
+| GET | `/inspector/images/` | 올린 사진 목록 |
+| POST | `/inspector/inspect/` | 검사 접수 → **202** `{job_id, request_id, status: "PENDING"}` |
+| GET | `/inspector/inspect/<job_id>/` | 검사 상태·결과 조회 |
+| GET | `/dashboard/stats/` | 대시보드 통계 |
+
+| 응답 | 뜻 |
+|---|---|
+| 202 | 접수됨. 상태 조회로 결과를 기다림 |
+| 200 | 이미 검사한 사진. 저장된 결과를 바로 돌려줌 |
+| 409 | 같은 `request_id`로 이미 접수됨 |
+| 503 `QUEUE_UNAVAILABLE` | Redis에 연결 안 됨. 접수하지 않음 |
 
 오류 응답 형식 (모든 API 공통):
 
@@ -106,16 +156,33 @@ curl -F "file=@/tmp/test.jpg" http://127.0.0.1:8000/api/ai/predict/
 {"error": {"code": "AI_SERVER_DOWN", "message": "AI 서버에 연결할 수 없습니다"}}
 ```
 
-| code | HTTP | 상황 |
-|---|---|---|
-| FILE_REQUIRED | 400 | 요청에 file 없음 |
-| AI_BAD_RESPONSE | 502 | AI 서버 오류 응답 또는 JSON 아님 |
-| AI_SERVER_DOWN | 503 | AI 서버에 연결 안 됨 |
-| AI_TIMEOUT | 504 | AI 서버가 5초 안에 응답 없음 |
+자세한 요청·응답: [`docs/최종산출물/04_API명세서.md`](docs/최종산출물/04_API명세서.md)
 
 ---
 
-## 7. 교과 8 — YOLO 학습·평가
+## 6. 실험 스크립트
+
+모니터링 실험(정상 검사·연속 검사·장애 상황)용 도구입니다. 화면과 똑같은 HTTP 요청을 바깥에서 보냅니다.
+
+| 파일 | 하는 일 |
+|---|---|
+| `scripts/smoke_test.py` | 조건마다 1건 → PASS / FAIL |
+| `scripts/load_test.py` | 여러 건을 한꺼번에 → 건별 시간표 |
+
+사용법: [`scripts/README.md`](scripts/README.md)
+
+---
+
+## 7. 문서
+
+| 위치 | 내용 |
+|---|---|
+| [`docs/작업문서/`](docs/작업문서/) | 요구사항·화면설계, 데이터정의서, KPI, ERD, 테이블명세서, 실행검증, DB 설계, API 명세서, 공통개발규약 |
+| [`docs/최종산출물/`](docs/최종산출물/) | 제출용 문서 (기능정의서, ERD, 테이블명세서, API명세서, 화면설계서, 실행검증, 공통개발규약, AI모델개선기록) |
+
+---
+
+## 8. 교과 8 — YOLO 학습·평가
 
 ```bash
 cd model/subject8_kimchi_detection
@@ -130,11 +197,9 @@ yolo val model=models/final/final_best.pt data=configs/dataset.yaml split=val im
 
 ---
 
-## 8. 데이터 보안 및 NDA 지침
+## 9. 데이터 보안 및 NDA 지침
 
 * 기업 제공 원본 데이터셋(`.jpg`, `.png`, `.txt`), 학습 가중치(`.pt`), 시각화 결과물은 보안 및 NDA 규정에 따라 Git 추적에서 제외됩니다.
-* `.env`(비밀 키), `db.sqlite3`, `.venv/`도 Git에 올리지 않습니다. 팀원은 `.env.example`을 복사해 각자 만듭니다.
-
-## 9. 시연 동영상
-
-https://www.youtube.com/watch?v=P24SH9Q0_8k
+* `.env`(비밀 키·DB 비밀번호), `db.sqlite3`, `.venv/`, 업로드 사진(`drf/media/`), Lakehouse 산출물(`drf/lake/`), 실험 결과(`scripts/results/`)도 Git에 올리지 않습니다.
+* 팀원은 `.env.example`을 복사해 각자 `.env`를 만듭니다.
+* 캡처에 김치 사진이 보이면 흐리게, 토큰·쿠키·비밀번호가 보이면 가린 뒤 공유합니다.
