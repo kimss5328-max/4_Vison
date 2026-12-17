@@ -15,9 +15,11 @@ kimchi 앱 views — 08 API 명세서 2절 함수 9개
 오류는 ApiError(상태 코드, 코드, 메시지)로 낸다 → {"error": {"code", "message"}}
 """
 
+import logging
 import os
 import uuid
 from datetime import date, timedelta
+from time import perf_counter
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
@@ -49,6 +51,7 @@ from .models import (
 )
 from .mart import defect_summary, inspection_summary
 from .tasks import run_inspection                # 비동기 검사 (12/16 10회차)
+from .logs import log_event                      # 파이프라인 로그 (12/16)
 from .serializers import (
     AIModelSerializer,
     # DeviceSerializer,  [12/10 Device 삭제]
@@ -240,7 +243,10 @@ def inspect(request):
 
     실제 처리는 Celery worker(kimchi/tasks.py)가 한다.
     화면은 돌려받은 job_id로 4-2 inspect_status를 1초마다 조회한다.
+    로그(12/16): 접수 inspect_accepted / 이미 검사함 inspect_cached / 큐 등록 실패 enqueue_failed
     """
+    started = perf_counter()   # (12/16) 접수 처리 시간
+
     # 2. 입력 검수
     serializer = InspectRequestSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -253,6 +259,7 @@ def inspect(request):
     # 3. 이미 성공한 추론이 있으면 저장된 결과를 200으로 (동기 때와 같다)
     saved = image.latest_success_event()
     if saved:
+        log_event("django", "inspect_cached", saved.job_id, status="SUCCESS")   # (12/16)
         return Response(_inspect_response(saved, already_inspected=True), status=status.HTTP_200_OK)
 
     # 4. InspectionJob PENDING 저장. request_id는 화면이 보내면 그 값, 없으면 서버가 만든다.
@@ -269,8 +276,12 @@ def inspect(request):
         run_inspection.delay(str(job.pk))
     except Exception:
         InspectionJob.objects.filter(pk=job.pk, status="PENDING").update(status="FAILED")
+        log_event("django", "enqueue_failed", job.pk, level=logging.ERROR, request_id=request_id,
+                  status="FAILED", error_code="QUEUE_UNAVAILABLE")   # (12/16)
         raise ApiError(503, "QUEUE_UNAVAILABLE", "검사 대기열에 연결할 수 없습니다")
 
+    log_event("django", "inspect_accepted", job.pk, request_id=request_id, status=job.status,
+              duration_ms=_elapsed_ms(started))   # (12/16)
     return Response({"job_id": str(job.pk), "status": job.status},
                     status=status.HTTP_202_ACCEPTED)
 

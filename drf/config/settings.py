@@ -228,7 +228,17 @@ CELERY_WORKER_CONCURRENCY = int(os.getenv("CELERY_WORKER_CONCURRENCY", "2"))
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "formatters": {"kimchi": {"format": "[{asctime}] {levelname} {name} {message}", "style": "{"}},
-    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "kimchi"}},
-    "loggers": {"kimchi": {"handlers": ["console"], "level": "INFO", "propagate": False}},
+    "formatters": {
+        "kimchi": {"format": "[{asctime}] {levelname} {name} {message}", "style": "{"},
+        "json_line": {"format": "{message}", "style": "{"},   # (12/16) 로그 구조 적용 — 시각·레벨은 JSON 안에 있음
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "kimchi"},
+        "pipeline": {"class": "logging.StreamHandler", "formatter": "json_line"},   # (12/16)
+    },
+    "loggers": {
+        "kimchi": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        # (12/16) 파이프라인 로그 JSON 한 줄 (kimchi/logs.py log_event)
+        "kimchi.pipeline": {"handlers": ["pipeline"], "level": "INFO", "propagate": False},
+    },
 }
