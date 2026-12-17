@@ -1,0 +1,139 @@
+20261216 비동기 검사 증빙 (10회차 STEP 06 · 가이드 18-7 "워커 실제 로그")
+==================================================================
+기준 코드 : feature/drf-setup 8039d14 (PC1, 비동기 검사 + PostgreSQL)
+실행 환경 : PostgreSQL 16 (docker, 5433) / Redis 7 (docker, 6379) / Celery worker (WSL)
+            Django runserver 8000 / FastAPI ai_service 8001 (kimchi_yolo_v4_1s, GPU)
+검사 대상 : image_id=100, job_id=25398220-b18e-4962-b80d-30f6e618efe3
+            task_id=26c6dcda-8adc-4d4d-8520-8d5268c9a918
+흐름      : 접수(202, PENDING) -> Redis -> 워커(RUNNING) -> AI 추론 -> 저장(SUCCESS) -> 화면 조회
+
+
+01_worker_run_inspection_success.png  [터미널 W, Celery 워커]
+------------------------------------------------------------------
+- [tasks]에 kimchi.run_inspection 등록, redis://127.0.0.1:6379/0 연결, ready
+- 14:52:01.032  Task kimchi.run_inspection[26c6...] received   : Redis에서 작업을 꺼냄 (PENDING)
+- 14:52:01.055  검사 시작 image_id=100                          : RUNNING으로 변경
+- 14:52:01.472  검사 완료 decision=NG 검출=6건                  : 결과 저장, SUCCESS
+- 14:52:01.473  succeeded in 0.44s
+=> 검사가 Django가 아니라 워커에서 실행되었다는 증거
+
+
+02_ai_predict_200_gpu.png  [터미널 A, FastAPI AI 서버]
+------------------------------------------------------------------
+- 모델 로드 완료: kimchi_yolo_v4_1s.pt / 장치: GPU
+- "POST /predict HTTP/1.1" 200 OK  : 워커가 보낸 추론 요청을 처리
+=> 실제 모델(더미 아님)로 추론
+
+
+03_django_inspect_202_poll_200.png  [터미널 D, Django runserver]
+------------------------------------------------------------------
+- GET /  302 -> /inspector/                       : 첫 주소 이동
+- POST /accounts/signup/ 201, /accounts/login/ 200 : 새 DB라 회원가입 후 로그인
+- POST /inspector/images/ 201                      : 이미지 업로드
+- 14:52:01  POST /inspector/inspect/  202          : 검사 접수 (결과를 기다리지 않고 바로 응답)
+- 14:52:02  GET /inspector/inspect/25398220.../ 200 : 화면이 상태 조회, SUCCESS 결과 수신
+=> 접수(202)와 결과 조회(200)가 나뉘어 동작
+
+
+04_db_job_25398220_success.png  [DB 조회, manage.py shell]
+------------------------------------------------------------------
+25398220 SUCCESS 14:52:00 NG 0.49s {'total': 437.2, 'ai_http': 407.2, 'inference': 257.7}
+- 25398220 : job_id 앞 8자리 (01·03의 job_id와 같음)
+- SUCCESS  : 작업 상태 / NG : 판정
+- 0.49s    : 접수부터 결과 저장까지 (큐 대기 포함)
+- durations_ms : 워커 내부 구간 시간(ms) - 전체 437.2 / AI 호출 407.2 / 순수 추론 257.7
+=> PostgreSQL에 결과가 저장됨
+
+
+요약
+------------------------------------------------------------------
+| 구간                    | 시간      | 근거   |
+| 접수 -> 워커 수신 (큐 대기) | 약 0.03초 | 01, 03 |
+| 워커 처리 (RUNNING)       | 0.44초    | 01     |
+| AI 호출 / 순수 추론        | 0.41 / 0.26초 | 04 |
+| 접수 -> 저장 완료          | 0.49초    | 04     |
+
+실패 검증 (가이드 18-7)
+==================================================================
+
+[검증 1] 워커 중지 -> 작업이 대기에 남는가, 재시작 후 처리되는가   결과: 성공
+job_id=1bae267b-99a3-405e-b0f8-55420e4e2448 / task_id=08d1cf44-a02c-47af-a421-43aa3ba22649
+
+20261216_05_django_log_worker_down_poll_60s.txt  [터미널 D, Django 로그 원문]
+- 15:03:16 POST /inspector/inspect/ 401 : 14:52 이후 10분 무요청 -> 세션 만료(SESSION_COOKIE_AGE=600, 정상)
+- 15:03:30 재로그인
+- 15:03:38 POST /inspector/inspect/ 202 : 워커가 꺼진 상태에서 접수 성공 (PENDING)
+- 15:03:39 ~ 15:04:39 GET /inspector/inspect/1bae267b.../ 200 (68바이트) x 약 60회
+  : 화면이 1초마다 조회, 응답 크기가 계속 같음 = PENDING 유지, 60초 제한으로 조회 중단
+- 같은 시간 AI 서버에 /predict 호출 없음 -> Django가 직접 추론하지 않음
+
+20261216_05_worker_restart_pending_job_success.png  [터미널 W, 워커 재시작]
+- 15:06:41.031 ready (워커 재시작)
+- 15:06:41.035 received : Redis에 남아 있던 작업을 켜자마자 수신
+- 15:06:41.051 검사 시작 image_id=1 (RUNNING)
+- 15:06:41.473 검사 완료 decision=NG 검출=5건, succeeded 0.44s (SUCCESS)
+=> 워커가 꺼진 약 3분 동안 작업이 사라지지 않고 대기 -> 재시작 후 처리 = 실제 비동기
+
+[검증 2] Redis 중지 -> 접수 실패로 처리되는가   결과: 성공
+job_id 앞 8자리=0c055666
+
+20261216_06_django_inspect_503_redis_down.png  [터미널 D]
+- 15:16:42 logout 401 / 15:16:51 login 200 : 세션 만료 후 재로그인
+- 15:16:55 Service Unavailable: POST /inspector/inspect/ 503 (97바이트, QUEUE_UNAVAILABLE)
+=> 큐에 넣지 못하면 접수 자체를 실패로 응답 (202로 속이지 않음)
+
+20261216_07_worker_log_redis_down.txt  [터미널 W, 로그 원문]
+- 15:16:12 Redis 끊김 감지 (ConnectionReset traceback)
+  * 'NoneType' object has no attribute 'connection_errors' : 끊긴 연결을 kombu가 정리하다 난 내부 오류, 동작 영향 없음
+- 이후 Cannot connect ... Trying again in 2,4,6...20초 (1/100 ~ 10/100) : 자동 재연결 시도
+
+20261216_07_worker_redis_reconnect.png  [터미널 W]
+- ~15:17:58 재연결 시도 계속 (11/100)
+- 15:18:19 Connected to redis://...:6379/0 : Redis 재시작 후 워커 자동 복구 (워커 재실행 불필요)
+
+20261216_08_db_job_0c055666_failed.png  [DB 조회]
+0c055666 FAILED  15:16:55   <- Redis 중지 중 접수 -> FAILED (PENDING으로 남지 않음)
+1bae267b SUCCESS 15:03:38   <- 검증 1
+25398220 SUCCESS 14:52:00   <- 정상 흐름(01~04)
+
+[검증 3] AI 서버 중지 -> 실패 상태 기록, 가짜 OK/NG 없음   결과: 성공
+job_id=1693e9ee-0dac-4ca3-ad8d-987803ab123d / task_id=ed0f6de0-bd50-4a45-868d-3a3d183e4338
+
+20261216_09_worker_ai_server_down_failed.png  [터미널 W]
+- 15:18:19 Redis 재연결 상태 유지 (검증 2 이후 워커 재실행 없음)
+- 15:22:17.643 received
+- 15:22:17.661 검사 시작 image_id=2 (RUNNING)
+- 15:22:17.673 ERROR 검사 실패: code=AI_SERVER_DOWN, message='AI 서버에 연결할 수 없습니다'
+  원인: ConnectionRefusedError [Errno 111] (AI 서버 포트에 연결 거부 = 서버 꺼짐)
+=> 0.03초 만에 실패 처리, 판정(decision) 없이 종료
+
+20261216_10_django_inspect_202_ai_down.png  [터미널 D]
+- 15:16:55 503 (검증 2의 Redis 중지 기록, 앞부분)
+- 15:22:17 POST /inspector/inspect/ 202 (68바이트) : AI가 꺼져 있어도 접수는 성공 (AI 호출은 워커가 함)
+- 15:22:18 GET /inspector/inspect/1693e9ee.../ 200 (181바이트) : 1회 조회로 종료
+  * PENDING 응답(68바이트)보다 커짐 = 오류 정보가 담긴 FAILED 응답 (11의 DB로 확정)
+
+20261216_11_db_job_1693e9ee_failed_no_decision.png  [터미널 S, DB 조회 2가지 방법]
+- 위: Django shell 조회 / 아래: docker exec psql 직접 조회 (결과 동일)
+1693e9ee FAILED  15:22:17  판정 없음  durations total 27.0ms  <- 검증 3 (AI 중지)
+0c055666 FAILED  15:16:55  판정 없음                          <- 검증 2 (Redis 중지)
+1bae267b SUCCESS 15:03:38  NG  inference 286.4ms             <- 검증 1 (워커 중지 후 처리)
+25398220 SUCCESS 14:52:00  NG  inference 257.7ms             <- 정상 흐름
+=> 실패한 2건 모두 결과(InferenceEvent) 행이 없음 = 가짜 OK/NG를 만들지 않음
+
+
+검증 요약
+------------------------------------------------------------------
+| 상황         | 기대                         | 실제                                 | Job      |
+| 정상         | 202 -> SUCCESS               | 202 -> RUNNING -> SUCCESS(NG) 0.49s  | 25398220 |
+| 워커 중지    | PENDING 유지, 재시작 후 처리 | 60초 PENDING -> 재시작 즉시 SUCCESS  | 1bae267b |
+| Redis 중지   | 503, FAILED                  | 503 QUEUE_UNAVAILABLE, FAILED        | 0c055666 |
+| AI 서버 중지 | FAILED, 가짜 판정 없음       | AI_SERVER_DOWN, FAILED, 판정 없음    | 1693e9ee |
+
+
+참고
+- 추론 시간: 1건째 257.7ms, 2건째 286.4ms -> 첫 요청 워밍업이 원인 아님 (12/9 측정 14ms와 차이) [확인 필요: 원인 조사]
+- RUNNING은 0.4초로 짧아 화면에선 보이지 않고, 01의 "검사 시작" 로그로 확인
+- Django 접수(큐 등록) 시점 로그는 아직 없음 -> API별 로그 단계에서 추가 예정
+
+- 화면 관련(화면 담당 전달): 60초 조회 중단 뒤 워커가 처리해도 화면 자동 반영 안 됨 / 세션 만료 시 검사 401

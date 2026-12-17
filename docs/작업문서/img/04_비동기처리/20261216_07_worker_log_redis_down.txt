@@ -1,0 +1,228 @@
+[2026-12-16 15:16:12,302: INFO/MainProcess] Skipping prefetch count reduction after connection restart because per-consumer QoS (apply_global=False) is in effect and broker-side prefetch updates would not reach the running consumer.
+[2026-12-16 15:16:12,304: ERROR/MainProcess] Error on restarting Gossip: AttributeError("'NoneType' object has no attribute 'connection_errors'")
+Traceback (most recent call last):
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/retry.py", line 142, in call_with_retry
+    return do()
+           ^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/client.py", line 1452, in attempt
+    return command(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/client.py", line 1550, in try_read
+    return conn.read_response(
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1765, in read_response
+    response = self._parser.read_response(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/_parsers/resp3.py", line 42, in read_response
+    result = self._read_response(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/_parsers/resp3.py", line 68, in _read_response
+    raw = self._buffer.readline(timeout=timeout)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/_parsers/socket.py", line 177, in readline
+    self._read_from_socket(timeout=timeout)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/_parsers/socket.py", line 101, in _read_from_socket
+    raise ConnectionError(SERVER_CLOSED_CONNECTION_ERROR)
+redis.exceptions.ConnectionError: Connection closed by server.
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1765, in read_response
+    response = self._parser.read_response(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/_parsers/resp3.py", line 42, in read_response
+    result = self._read_response(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/_parsers/resp3.py", line 68, in _read_response
+    raw = self._buffer.readline(timeout=timeout)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/_parsers/socket.py", line 177, in readline
+    self._read_from_socket(timeout=timeout)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/_parsers/socket.py", line 98, in _read_from_socket
+    data = sock.recv(socket_read_size)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ConnectionResetError: [Errno 104] Connection reset by peer
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/celery/worker/consumer/consumer.py", line 406, in start
+    blueprint.start(self)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/celery/bootsteps.py", line 116, in start
+    step.start(parent)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/celery/worker/consumer/consumer.py", line 944, in start
+    c.loop(*c.loop_args())
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/celery/worker/loops.py", line 130, in asynloop
+    next(loop)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/kombu/asynchronous/hub.py", line 465, in create_loop
+    cb(*cbargs)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 2250, in on_readable
+    self.cycle.on_readable(fileno)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 863, in on_readable
+    chan.handlers[type]()
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 1421, in _receive
+    ret.append(self._receive_one(c))
+               ^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 1431, in _receive_one
+    response = c.parse_response()
+               ^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/client.py", line 1562, in parse_response
+    response = self._execute(conn, try_read)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/client.py", line 1461, in _execute
+    response = conn.retry.call_with_retry(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/retry.py", line 157, in call_with_retry
+    fail(error, failures)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/client.py", line 1458, in failure_callback
+    self._reconnect(conn, error, failure_count, start_time, command_name)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/client.py", line 1423, in _reconnect
+    conn.connect()
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1288, in connect
+    self.retry.call_with_retry(
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/retry.py", line 162, in call_with_retry
+    raise error
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/retry.py", line 142, in call_with_retry
+    return do()
+           ^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1289, in <lambda>
+    lambda: self.connect_check_health(
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1353, in connect_check_health
+    self.on_connect_check_health(check_health=check_health)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1521, in on_connect_check_health
+    self.handshake_metadata = self.read_response()
+                              ^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1792, in read_response
+    raise ConnectionError(
+redis.exceptions.ConnectionError: Error while reading from 127.0.0.1:6379 : (104, 'Connection reset by peer')
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1765, in read_response
+    response = self._parser.read_response(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/_parsers/resp3.py", line 42, in read_response
+    result = self._read_response(
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/_parsers/resp3.py", line 68, in _read_response
+    raw = self._buffer.readline(timeout=timeout)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/_parsers/socket.py", line 177, in readline
+    self._read_from_socket(timeout=timeout)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/_parsers/socket.py", line 98, in _read_from_socket
+    data = sock.recv(socket_read_size)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ConnectionResetError: [Errno 104] Connection reset by peer
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/kombu/common.py", line 297, in _ignore_errors
+    yield
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/kombu/common.py", line 334, in ignore_errors
+    return fun(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 1906, in close
+    self.queue_delete(queue, client=client)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/kombu/transport/virtual/base.py", line 558, in queue_delete
+    self._delete(queue, exchange, *meta, **kwargs)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/kombu/transport/redis.py", line 1857, in _delete
+    client.srem(self.keyprefix_queue % (exchange,), member)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/commands/core.py", line 7045, in srem
+    return self.execute_command("SREM", name, *values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/client.py", line 957, in execute_command
+    return self._execute_command(*args, **options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/client.py", line 963, in _execute_command
+    conn = self.connection or pool.get_connection()
+                              ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/utils.py", line 377, in wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 4413, in get_connection
+    self.ensure_connection(connection)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 4430, in ensure_connection
+    connection.connect()
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1288, in connect
+    self.retry.call_with_retry(
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/retry.py", line 162, in call_with_retry
+    raise error
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/retry.py", line 142, in call_with_retry
+    return do()
+           ^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1289, in <lambda>
+    lambda: self.connect_check_health(
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1353, in connect_check_health
+    self.on_connect_check_health(check_health=check_health)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1519, in on_connect_check_health
+    self.send_command("HELLO", self.protocol, check_health=check_health)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1727, in send_command
+    self.send_packed_command(
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1690, in send_packed_command
+    self.check_health()
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1678, in check_health
+    self.retry.call_with_retry(
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/retry.py", line 162, in call_with_retry
+    raise error
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/retry.py", line 142, in call_with_retry
+    return do()
+           ^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1666, in _send_ping
+    if str_if_bytes(self.read_response()) != "PONG":
+                    ^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/redis/connection.py", line 1792, in read_response
+    raise ConnectionError(
+redis.exceptions.ConnectionError: Error while reading from 127.0.0.1:6379 : (104, 'Connection reset by peer')
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/celery/bootsteps.py", line 148, in send_all
+    fun(parent, *args)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/celery/bootsteps.py", line 402, in stop
+    self._close(c, True)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/celery/bootsteps.py", line 415, in _close
+    ignore_errors(c.connection, channel.close)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/kombu/common.py", line 333, in ignore_errors
+    with _ignore_errors(conn):
+         ^^^^^^^^^^^^^^^^^^^^
+  File "/home/user1/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/contextlib.py", line 158, in __exit__
+    self.gen.throw(value)
+  File "/home/user1/subject13/4_Vison/drf/.venv/lib/python3.12/site-packages/kombu/common.py", line 298, in _ignore_errors
+    except conn.connection_errors + conn.channel_errors + (
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'connection_errors'
+[2026-12-16 15:16:12,321: ERROR/MainProcess] consumer: Cannot connect to redis://:**@127.0.0.1:6379/0: Error while reading from 127.0.0.1:6379 : (104, 'Connection reset by peer').
+Trying again in 2.00 seconds... (1/100)
+
+[2026-12-16 15:16:13,095: ERROR/MainProcess] consumer: Cannot connect to redis://:**@127.0.0.1:6379/0: Error 111 connecting to 127.0.0.1:6379. Connection refused..
+Trying again in 4.00 seconds... (2/100)
+
+[2026-12-16 15:16:17,099: ERROR/MainProcess] consumer: Cannot connect to redis://:**@127.0.0.1:6379/0: Error 111 connecting to 127.0.0.1:6379. Connection refused..
+Trying again in 6.00 seconds... (3/100)
+
+[2026-12-16 15:16:23,111: ERROR/MainProcess] consumer: Cannot connect to redis://:**@127.0.0.1:6379/0: Error 111 connecting to 127.0.0.1:6379. Connection refused..
+Trying again in 8.00 seconds... (4/100)
+
+[2026-12-16 15:16:31,209: ERROR/MainProcess] consumer: Cannot connect to redis://:**@127.0.0.1:6379/0: Error 111 connecting to 127.0.0.1:6379. Connection refused..
+Trying again in 10.00 seconds... (5/100)
+
+[2026-12-16 15:16:41,266: ERROR/MainProcess] consumer: Cannot connect to redis://:**@127.0.0.1:6379/0: Error 111 connecting to 127.0.0.1:6379. Connection refused..
+Trying again in 12.00 seconds... (6/100)
+
+[2026-12-16 15:16:52,139: ERROR/MainProcess] consumer: Cannot connect to redis://:**@127.0.0.1:6379/0: Error 111 connecting to 127.0.0.1:6379. Connection refused..
+Trying again in 14.00 seconds... (7/100)
+
+[2026-12-16 15:17:06,195: ERROR/MainProcess] consumer: Cannot connect to redis://:**@127.0.0.1:6379/0: Error 111 connecting to 127.0.0.1:6379. Connection refused..
+Trying again in 16.00 seconds... (8/100)
+
+[2026-12-16 15:17:21,071: ERROR/MainProcess] consumer: Cannot connect to redis://:**@127.0.0.1:6379/0: Error 111 connecting to 127.0.0.1:6379. Connection refused..
+Trying again in 18.00 seconds... (9/100)
+
+[2026-12-16 15:17:39,232: ERROR/MainProcess] consumer: Cannot connect to redis://:**@127.0.0.1:6379/0: Error 111 connecting to 127.0.0.1:6379. Connection refused..
+Trying again in 20.00 seconds... (10/100)

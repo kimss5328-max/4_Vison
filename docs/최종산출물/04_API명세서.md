@@ -502,7 +502,7 @@ images: [kimchi_001.jpg, kimchi_002.jpg, ...]
 요청
 
 ```json
-{"username": "worker01", "password": "kimchi1234!"}
+{"username": "worker01", "password": "<비밀번호>"}
 ```
 
 응답 (201)
@@ -520,7 +520,7 @@ JS가 `fetch`로 부르고 JSON을 받는다. 안에서는 Django 기본 함수 
 
 | 항목 | 로그인 | 로그아웃 |
 | --- | --- | --- |
-| 요청 | `{"username": "worker01", "password": "kimchi1234!"}` | 본문 없음 |
+| 요청 | `{"username": "worker01", "password": "<비밀번호>"}` | 본문 없음 |
 | 성공 | 200 `{"username": "worker01", "is_director": false}` | 200 `{"message": "로그아웃되었습니다"}` |
 | 실패 | 400 `INVALID_INPUT`, 401 `LOGIN_FAILED` | 401 `LOGIN_REQUIRED` |
 | 화면 | U-6 입력창·버튼을 숨기고 U-6-1에 `worker01 (작업자)` 표시. `is_director`가 true면 `admin_btn` 표시 | U-6 입력창·버튼을 다시 보여 줌 (관리자 페이지에서는 `/inspector/`로 이동) |
@@ -599,7 +599,7 @@ DB에 저장하지 않는다. **로그인한 사람만** 부를 수 있다 (12/7
 
 | 항목 | 발급 (API-12) | 재발급 (API-13) |
 | --- | --- | --- |
-| 요청 | `{"username": "worker01", "password": "kimchi1234!"}` | `{"refresh": "<refresh>"}` |
+| 요청 | `{"username": "worker01", "password": "<비밀번호>"}` | `{"refresh": "<refresh>"}` |
 | 성공 | 200 `{"access": "...", "refresh": "...", "username": "worker01", "is_director": false}` | 200 `{"access": "...", "refresh": "..."}` (refresh도 새로 줌) |
 | 실패 | 400 `INVALID_INPUT`, 401 `LOGIN_FAILED` | 401 `LOGIN_REQUIRED` (refresh 만료·변조) |
 
