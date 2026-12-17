@@ -142,6 +142,8 @@ docker compose logs worker | grep "<job_id>"
 | `smoke_test.py ai-slow` | **PASS** — `--cpus 1`에서 2,089ms (normal 1,073ms의 약 2배), 판정 NG / 검출 6개 그대로. `--cpus 0.5`는 5초를 넘겨 AI_TIMEOUT으로 FAILED, `--cpus 2`는 1,075ms로 변화 없음 |
 | `smoke_test.py ai-down` | **PASS** — FAILED로 끝나고 가짜 OK·NG 없음 |
 | `smoke_test.py redis-down` | **PASS** — 503 `QUEUE_UNAVAILABLE`. 다만 **7,757ms** 걸림 (Celery가 브로커 연결을 재시도하는 시간). 계획서의 "바로 알림"과 달라 팀 확인 필요 |
+| `load_test.py --count 20` | **PASS** — 20건 전부 접수 202(평균 62.5ms / 최대 67.7ms), 전부 SUCCESS, 실패·타임아웃 0. 완료 평균 1,606.6ms / 최대 2,644.6ms. 7번째 건부터 완료가 1.9초대로 뛰어 **큐 대기가 생기는 지점**이 보임. 다만 완료ms는 조회를 시작한 뒤부터 센 값이라 실제 큐 대기 시간이 아님 — 정확한 구간은 `durations_ms`·로그로 봐야 함 |
+| `load_test.py --count 5 --pause` | **PASS** — worker를 끈 상태에서도 접수 5건 전부 202, 유실 없음. worker를 켜자 5건 모두 SUCCESS. Redis를 끄면 503인 것과 대비 |
 
 접수(202)와 결과 조회가 나뉘어 동작하는 것까지 확인했습니다. 시나리오 실험은 12/18에 진행합니다.
 
