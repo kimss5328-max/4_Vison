@@ -18,6 +18,7 @@
 import logging
 import os
 import threading
+import time
 from time import perf_counter
 
 import cv2
@@ -37,7 +38,14 @@ CONTAIN_RATIO = 0.8           # 같은 클래스 작은 박스가 큰 박스 안
 DEVICE = "0" if torch.cuda.is_available() else "cpu"  # GPU가 있으면 GPU
 
 # (12/16) 로그 추가 — 규약 8-4 형식: 시각 레벨 component event key=value
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s fastapi %(message)s")
+# (12/17) 로그 시각을 한국 시간 + 밀리초 + "+09:00"으로 (로그구조 md 2절, worker·화면 로그와 같게)
+KST_OFFSET_SEC = 9 * 60 * 60
+logging.Formatter.converter = staticmethod(lambda t: time.gmtime(t + KST_OFFSET_SEC))   # 컨테이너가 UTC여도 한국 시간
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s.%(msecs)03d+09:00 %(levelname)s fastapi %(message)s",
+    datefmt="%Y-%m-%dT%H:%M:%S",
+)
 log = logging.getLogger("kimchi_ai")
 
 app = FastAPI(title="kimchi ai_service")
