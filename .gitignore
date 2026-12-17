@@ -36,3 +36,4 @@ lake/
 # 학습·실험 산출물
 runs/
 *.log
+scripts/results/
