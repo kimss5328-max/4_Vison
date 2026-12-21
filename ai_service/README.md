@@ -112,6 +112,7 @@ KIMCHI_MODEL_PATH=$M uvicorn main:app --port 8001   # 127.0.0.1:8001 (외부에 
 | --- | --- | --- | --- |
 | AI-01 | `POST /predict` | form-data `file` (이미지 1장) | `status`, `model_key`, `mode`, `image_size`, `detections[]`, `inference_ms` |
 | AI-02 | `GET /health` | 없음 | `status`, `model_key`, `mode`, (`yolo`일 때) `device` |
+| AI-03 | `GET /metrics` | 없음 | Prometheus 형식 텍스트 (아래 "지표", 12/21) |
 
 오류는 `{"error": {"code", "message"}}` 형식이다. Django를 거치면 아래처럼 바뀐다 (`drf/ai_gateway/services.py`).
 
@@ -125,6 +126,21 @@ KIMCHI_MODEL_PATH=$M uvicorn main:app --port 8001   # 127.0.0.1:8001 (외부에 
 | 그 밖의 요청 오류 (잘못된 주소 등) | — | 502 `AI_BAD_RESPONSE` "AI 서버 요청에 실패했습니다" |
 | Django를 로그인 없이 부름 (`/api/ai/*`) | — | 401 `LOGIN_REQUIRED` |
 
+### 지표 (Prometheus, 12/21)
+
+Prometheus가 `fastapi:8001/metrics`를 5초마다 가져간다 (job `fastapi`). 정의는 `metrics.py`, 이름은 팀 모니터링 약속 초안 5절 기준.
+
+| 지표 | 종류 | 뜻 | 기록 위치 (로그) |
+| --- | --- | --- | --- |
+| `kimchi_ai_stage_duration_seconds{stage="lock_wait"}` | Histogram | M06 AI 줄 대기(초). 한 번에 한 장만 추론하므로 몰리면 커진다 | `predict_start` (`lock_wait_ms`) |
+| `kimchi_ai_requests_total{status="200"/"400"/"500"}` | Counter | M07 요청 결과별 건수 | `predict_end`·`predict_dummy` / `predict_rejected` / `predict_error` |
+| `kimchi_ai_model_loaded` | Gauge | 1 = yolo, 0 = 더미. 더미도 200이라 status로는 구분이 안 된다 | 서버 시작 |
+
+- 추론 시간(`inference`)·AI 왕복(`ai_http`)은 worker가 기록한다. AI 서버가 꺼진 것은 `up{job="fastapi"}`(Prometheus가 자동으로 만듦)로 본다.
+- 확인: `curl -s http://127.0.0.1:8001/metrics | grep ^kimchi_ai`
+- 수집할 때마다 uvicorn 접속 로그 `GET /metrics 200`이 한 줄씩 남는다 (job_id로 찾는 데는 영향 없음).
+- 코드를 바꾸면 `docker compose up -d --build fastapi`로 다시 빌드해야 반영된다 (`Dockerfile`이 `main.py`·`metrics.py`를 복사).
+
 ## 7. 문제 해결
 
 | 증상 | 원인 | 조치 |
@@ -136,6 +152,7 @@ KIMCHI_MODEL_PATH=$M uvicorn main:app --port 8001   # 127.0.0.1:8001 (외부에 
 | 검사 결과가 매번 같은 3개 | 더미 모드 (위와 같음). 이 결과도 DB에 저장된다 | AI 서버 재시작 후, 더미로 저장된 기록은 팀에 알림 |
 | Django 검사 시 502 "(HTTP 500 INFERENCE_FAILED)" | 추론 중 예외 (GPU 메모리 부족 등) | AI 서버 터미널의 `추론 실패:` 줄 확인 → `nvidia-smi`로 다른 프로그램이 GPU를 쓰는지 확인 |
 | Django 검사 시 504 `AI_TIMEOUT` | 추론이 5초를 넘음 | GPU로 실행 중인지 `/health`의 `device` 확인 |
+| Docker에서 ai-slow 실험이 `AI_TIMEOUT`으로 실패 | `docker update --cpus 0.5`면 CPU 추론이 5초를 넘음 (12/21 김주한 PC 재현) | 팀 실험 조건은 `--cpus 1`. 그래도 PC에 따라 4.5초대로 5초에 가까울 수 있다 |
 
 ## 8. GitHub에 올리지 않는 것
 
