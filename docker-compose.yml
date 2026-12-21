@@ -81,6 +81,28 @@ services:
         condition: service_healthy
       fastapi:
         condition: service_started
+    
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - django
+      - worker
+      - fastapi
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+    volumes:
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
 
   # Celery worker. 이미지는 django가 빌드한 kimchi-drf를 그대로 쓴다 (명령만 다름)
   # pull_policy: never → 이미지가 없으면 Docker Hub에서 받으려 하지 않고 바로 오류를 낸다
@@ -96,6 +118,11 @@ services:
       POSTGRES_PORT: "5432"
       AI_SERVICE_URL: http://fastapi:8001
       CELERY_BROKER_URL: redis://redis:6379/0
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus_multiproc
+    tmpfs:
+      - /tmp/prometheus_multiproc
+    expose:
+      - "9101"
     volumes:
       - ./drf/media:/app/media
       - ./drf/lake:/app/lake
@@ -109,3 +136,5 @@ services:
 
 volumes:
   kimchi_postgres_data:
+  prometheus_data:
+  grafana_data:
