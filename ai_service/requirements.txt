@@ -20,3 +20,5 @@ opencv-python==5.0.0.93
 torch==2.14.1
 torchvision==0.29.1
 ultralytics==8.4.175
+# --- Prometheus 지표 (12/21, 12-5 수업과 같은 버전) ---
+prometheus-client==0.22.1
