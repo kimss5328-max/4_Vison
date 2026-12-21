@@ -82,8 +82,11 @@ services:
       fastapi:
         condition: service_started
     
+  # (12/21) 수업·쿠버네티스 가이드와 같은 버전으로 고정 (latest는 받는 날마다 바뀜)
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.5.0
+    container_name: kimchi_prometheus
+    restart: unless-stopped
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
@@ -94,7 +97,9 @@ services:
       - worker
       - fastapi
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:12.1.1-ubuntu   # (12/21) 버전 고정
+    container_name: kimchi_grafana
+    restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
     volumes:
