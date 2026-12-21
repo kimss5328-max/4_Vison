@@ -7,7 +7,8 @@ from django.conf import settings
 from django.urls import path, re_path
 from django.views.generic import RedirectView   # 첫 주소 → 사용자 페이지 (12/15)
 from django.views.static import serve
-
+from .metrics import metrics_view
+from .pipeline_metrics import pipeline_metrics
 from . import views
 
 app_name = "kimchi"
@@ -29,6 +30,10 @@ urlpatterns = [
     # 관리자 페이지
     path("dashboard/", views.dashboard, name="dashboard"),                  # 8 GET  HTML
     path("dashboard/stats/", views.dashboard_stats, name="dashboard_stats"),  # 9 GET  통계
+
+    # Prometheus 수집 주소 — 끝에 / 없음, monitoring/prometheus.yml과 같아야 한다 (12/21)
+    path("metrics", metrics_view, name="metrics"),                          # job="django"
+    path("pipeline-metrics", pipeline_metrics, name="pipeline_metrics"),    # job="pipeline"
 ]
 
 # 개발 서버(DEBUG=True)에서만 업로드 이미지 /media/... 주소를 연다

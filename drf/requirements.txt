@@ -22,3 +22,4 @@ urllib3==2.8.0
 celery==5.7.0
 redis==8.2.1
 packaging==26.3
+prometheus-client==0.22.1
