@@ -24,6 +24,7 @@ from ai_gateway.services import request_predict
 
 from .inspection import decide, elapsed_ms, mark_failed, parse_detections, read_image_for_ai
 from .logs import error_code_of, log_event   # 파이프라인 로그 (12/16)
+from .metrics import FINISHED, count, observe_ms   # Prometheus 지표 (12/21)
 from .models import AIModel, DetectionResult, InferenceEvent, InspectionJob
 
 logger = logging.getLogger("kimchi.tasks")
@@ -99,9 +100,17 @@ def run_inspection(self, job_id):
             job.save(update_fields=["status", "durations_ms"])
         save_ms = elapsed_ms(save_started)
 
+        total_ms = elapsed_ms(started)
         log_event("worker", "task_success", job_id, status="SUCCESS", save_ms=save_ms,
-                  total_ms=elapsed_ms(started), decision=event.decision,
+                  total_ms=total_ms, decision=event.decision,
                   detections=len(detections))   # (12/16)
+        # (12/21) 성공한 작업만 구간 시간 기록. 측정이 실패해도 오류를 내지 않는다(safe_record)
+        observe_ms("queue_wait", queue_wait_ms)                 # M05 큐 대기 (음수면 기록 안 함)
+        observe_ms("ai_http", ai_http_ms)                       # M06 AI 왕복
+        observe_ms("inference", result.get("inference_ms"))     # M06 추론 (FastAPI가 준 값)
+        observe_ms("save", save_ms)                             # M08 저장
+        observe_ms("total", total_ms)                           # M09 전체 (outcome=success)
+        count(FINISHED, "success")                              # M03 완료
 
     except Exception as e:
         # 어떤 이유로 끝나든 RUNNING으로 남기지 않는다
@@ -112,6 +121,9 @@ def run_inspection(self, job_id):
         code = error_code_of(e)
         log_event("worker", "task_failed", job_id, level=logging.ERROR, status="FAILED",
                   error_code=code, stage=stage, total_ms=durations["total"])   # (12/16)
+        observe_ms("queue_wait", queue_wait_ms, outcome="failure")   # (12/21) M05 실패한 작업의 큐 대기
+        observe_ms("total", durations["total"], outcome="failure")   # (12/21) M09 실패도 total에, 라벨로 분리
+        count(FINISHED, "failure")                                   # (12/21) M03 실패
         if code == "UNKNOWN":
             # 오류 코드가 없는 예상 밖 오류만 원인 추적용 traceback을 남긴다 (12/16)
             logger.exception("job_id=%s 예상하지 못한 오류 stage=%s", job_id, stage)

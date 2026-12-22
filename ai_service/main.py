@@ -11,6 +11,7 @@
 - 로그: 요청 헤더 X-Job-Id(= InspectionJob.id)를 받아 같은 job_id로 남긴다 (12/16 TODO 31, 규약 8-4)
   형식 `시각 레벨 fastapi event job_id=… …`, event = model_ready·model_load_failed·predict_received·
   predict_rejected·predict_dummy·predict_start(lock_wait_ms)·predict_end·predict_error. 이미지·토큰은 남기지 않는다
+- 지표: GET /metrics (Prometheus 형식). AI 줄 대기, 요청 결과(status)별 건수, 모델 상태 (12/21, metrics.py, 약속 초안 5절)
 
 실행: uvicorn main:app --port 8001   /   테스트: http://localhost:8001/docs
 """
@@ -25,8 +26,11 @@ import cv2
 import numpy as np
 import torch
 from fastapi import FastAPI, File, Header, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from ultralytics import YOLO
+
+from metrics import MODEL_LOADED, REQUESTS, STAGE  # (12/21) Prometheus 지표
 
 # 가중치 위치는 환경변수 KIMCHI_MODEL_PATH로만 받는다 (Git 제외 파일, NDA)
 # 기본 경로를 두지 않는다: 옛 final_best.pt가 v4_1s 이름으로 저장되는 것을 막기 위해 (F-1, 12/14)
@@ -68,6 +72,8 @@ else:
     except Exception as e:
         load_error = f"모델을 불러오지 못했습니다: {MODEL_PATH} ({e})"
         log.warning("model_load_failed mode=dummy error=%s", load_error)  # (12/16) print → 로그
+
+MODEL_LOADED.set(0 if model is None else 1)  # (12/21) 1 = yolo, 0 = 더미
 
 
 # 가중치가 없을 때 돌려줄 고정 결과 (이전 더미 main.py와 같은 내용, 클래스 이름만 dataset.yaml 기준)
@@ -114,6 +120,13 @@ def health():
     return {"status": "ok", "model_key": MODEL_KEY, "mode": "yolo", "device": "GPU" if DEVICE != "cpu" else "CPU"}
 
 
+@app.get("/metrics")
+def metrics():
+    """Prometheus가 가져가는 지표 (12/21). 검사 기능과 관계없다.
+    우리 로그(fastapi event)는 남기지 않지만, uvicorn 접속 로그 "GET /metrics 200"은 수집할 때마다(5초) 한 줄씩 남는다"""
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
 @app.post("/predict")
 def predict(file: UploadFile = File(...), x_job_id: str | None = Header(default=None)):
     """이미지 1장을 YOLO로 추론해 검출 결과를 돌려준다
@@ -124,16 +137,19 @@ def predict(file: UploadFile = File(...), x_job_id: str | None = Header(default=
     log.info("predict_received job_id=%s bytes=%d", job_id, len(data))  # (12/16)
     if not data:
         log.warning("predict_rejected job_id=%s status=400 error=FILE_REQUIRED", job_id)  # (12/16)
+        REQUESTS.labels("400").inc()  # (12/21) M07
         return error(400, "FILE_REQUIRED", "빈 파일입니다")
     image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         log.warning("predict_rejected job_id=%s status=400 error=NOT_IMAGE", job_id)  # (12/16)
+        REQUESTS.labels("400").inc()  # (12/21) M07
         return error(400, "NOT_IMAGE", "이미지로 읽을 수 없는 파일입니다")
     height, width = image.shape[:2]
 
     if model is None:  # 더미 모드
         # (12/16) 더미 결과도 Django가 진짜처럼 저장하므로(08 #14) 로그로라도 드러나게 WARNING
         log.warning("predict_dummy job_id=%s status=200", job_id)
+        REQUESTS.labels("200").inc()  # (12/21) M07 (더미인지는 kimchi_ai_model_loaded로 본다)
         return {"status": "ok", "model_key": MODEL_KEY, "mode": "dummy",
                 "image_size": {"width": width, "height": height},
                 "detections": DUMMY_DETECTIONS, "inference_ms": 14.0}
@@ -141,10 +157,13 @@ def predict(file: UploadFile = File(...), x_job_id: str | None = Header(default=
     try:
         waited = perf_counter()  # (12/16) lock 대기 시간 — 동시 요청이 몰리면 여기서 줄을 선다
         with lock:
-            log.info("predict_start job_id=%s lock_wait_ms=%.1f", job_id, (perf_counter() - waited) * 1000)
+            lock_wait = perf_counter() - waited  # (12/21) 로그와 지표가 같은 값을 쓰게 한 번만 잰다
+            log.info("predict_start job_id=%s lock_wait_ms=%.1f", job_id, lock_wait * 1000)
+            STAGE.labels("lock_wait").observe(lock_wait)  # (12/21) M06 AI 줄 대기
             result = model.predict(image, imgsz=IMGSZ, conf=CONF_MIN, device=DEVICE, verbose=False)[0]
     except Exception:  # GPU 메모리 부족 등: 기본 500(글자) 대신 같은 오류 형식으로 (12/14)
         log.exception("predict_error job_id=%s status=500 error=INFERENCE_FAILED", job_id)  # (12/16) 원인까지
+        REQUESTS.labels("500").inc()  # (12/21) M07
         return error(500, "INFERENCE_FAILED", "AI 추론 중 오류가 났습니다")
 
     detections = []
@@ -162,6 +181,7 @@ def predict(file: UploadFile = File(...), x_job_id: str | None = Header(default=
     inference_ms = round(result.speed["inference"], 1)
     log.info("predict_end job_id=%s detections=%d inference_ms=%.1f duration_ms=%.1f status=200",
              job_id, len(detections), inference_ms, (perf_counter() - started) * 1000)  # (12/16)
+    REQUESTS.labels("200").inc()  # (12/21) M07. 추론 시간은 worker가 stage="inference"로 기록
     return {
         "status": "ok",
         "model_key": MODEL_KEY,

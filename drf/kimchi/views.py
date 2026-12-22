@@ -52,6 +52,7 @@ from .models import (
 from .mart import defect_summary, inspection_summary
 from .tasks import run_inspection                # 비동기 검사 (12/16 10회차)
 from .logs import log_event                      # 파이프라인 로그 (12/16)
+from .metrics import INSPECT, count              # Prometheus 지표 M01·M02 (12/21)
 from .serializers import (
     AIModelSerializer,
     # DeviceSerializer,  [12/10 Device 삭제]
@@ -260,6 +261,7 @@ def inspect(request):
     saved = image.latest_success_event()
     if saved:
         log_event("django", "inspect_cached", saved.job_id, status="SUCCESS")   # (12/16)
+        count(INSPECT, "cached")   # (12/21) M02 건너뜀
         return Response(_inspect_response(saved, already_inspected=True), status=status.HTTP_200_OK)
 
     # 4. InspectionJob PENDING 저장. request_id는 화면이 보내면 그 값, 없으면 서버가 만든다.
@@ -278,10 +280,12 @@ def inspect(request):
         InspectionJob.objects.filter(pk=job.pk, status="PENDING").update(status="FAILED")
         log_event("django", "enqueue_failed", job.pk, level=logging.ERROR, request_id=request_id,
                   status="FAILED", error_code="QUEUE_UNAVAILABLE")   # (12/16)
+        count(INSPECT, "queue_unavailable")   # (12/21) M02 접수 실패. raise 전에 센다
         raise ApiError(503, "QUEUE_UNAVAILABLE", "검사 대기열에 연결할 수 없습니다")
 
     log_event("django", "inspect_accepted", job.pk, request_id=request_id, status=job.status,
               duration_ms=_elapsed_ms(started))   # (12/16)
+    count(INSPECT, "accepted")   # (12/21) M01 접수
     return Response({"job_id": str(job.pk), "status": job.status},
                     status=status.HTTP_202_ACCEPTED)
 

@@ -25,7 +25,8 @@ RUN pip install --no-cache-dir torch==2.14.1 torchvision==0.29.1 \
       --index-url https://download.pytorch.org/whl/cpu
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY main.py .
+# (12/21) metrics.py 추가 — 빠지면 main.py의 import에서 오류가 나 서버가 안 뜬다
+COPY main.py metrics.py ./
 
 EXPOSE 8001
 
