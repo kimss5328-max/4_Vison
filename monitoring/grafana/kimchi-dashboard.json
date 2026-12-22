@@ -62,7 +62,7 @@
       "id": 6,
       "type": "stat",
       "title": "P6  AI 서버 상태",
-      "description": "up{job=\"fastapi\"} — AI 서버가 살아 있나? / kimchi_ai_model_loaded — 실제 모델인가 더미인가?",
+      "description": "AI 서버 칸 = up{job=\"fastapi\"} (1 UP / 0 DOWN) · 모델 칸 = kimchi_ai_model_loaded (1 실제 / 0 더미). 서버가 꺼지면 모델 칸은 값이 끊겨 No data (12/22 수정: lastNotNull → last)",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -76,7 +76,7 @@
       "options": {
         "reduceOptions": {
           "calcs": [
-            "lastNotNull"
+            "last"
           ],
           "fields": "",
           "values": false
@@ -94,12 +94,12 @@
               "type": "value",
               "options": {
                 "0": {
-                  "text": "DOWN / 더미",
+                  "text": "DOWN",
                   "color": "red",
                   "index": 0
                 },
                 "1": {
-                  "text": "UP / 실제",
+                  "text": "UP",
                   "color": "green",
                   "index": 1
                 }
@@ -120,7 +120,36 @@
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "더미",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "실제",
+                        "color": "green",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
       },
       "targets": [
         {
