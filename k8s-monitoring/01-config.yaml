@@ -1,0 +1,25 @@
+# 01 설정 — 일반 설정은 ConfigMap, 비밀번호·키는 Secret  (12/23)
+#
+# Secret은 YAML에 값을 쓰지 않는다 (기준표 3-5, 규약: .env·비밀번호 Git 금지).
+# 저장소 루트에서 .env로 만든다:
+#   k -n kimchi create secret generic kimchi-secret --from-env-file=.env
+# 들어가야 하는 키: SECRET_KEY, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD, GRAFANA_ADMIN_PASSWORD
+#
+# 아래 주소는 Kubernetes Service 이름과 같아야 한다 (기준표 3-1: compose 서비스 이름 유지)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kimchi-config
+  namespace: kimchi
+data:
+  POSTGRES_HOST: "db"
+  POSTGRES_PORT: "5432"
+  AI_SERVICE_URL: "http://fastapi:8001"
+  CELERY_BROKER_URL: "redis://redis:6379/0"
+  # True여야 한다. False면 ALLOWED_HOSTS가 비어 모든 요청이 400 (.env.example 주석)
+  DEBUG: "True"
+  INSPECT_THRESHOLD: "0.50"
+  INSPECT_THRESHOLD_BY_CLASS: "5:0.20"
+  INSPECT_STALE_MINUTES: "10"
+  # worker 동시 처리 수 (K8S-F 유지할 조건)
+  CELERY_WORKER_CONCURRENCY: "2"

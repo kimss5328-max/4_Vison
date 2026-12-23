@@ -1,0 +1,115 @@
+# 09 Prometheus — 수집 대상 5개, job 이름은 compose와 같게 (알림 PromQL을 고치지 않게)  (12/23)
+#
+# worker·fastapi는 Headless Service를 DNS로 찾아 Pod마다 수집한다 (기준표 3-7).
+# 주소를 하나로 고정하면 Pod가 2개여도 1개만 수집되어 K05를 확인할 수 없다.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: kimchi
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 5s
+      scrape_timeout: 4s
+      evaluation_interval: 5s
+    scrape_configs:
+      - job_name: prometheus
+        static_configs:
+          - targets: ["localhost:9090"]
+      # M01·M02 — Django (django:8000, ALLOWED_HOSTS에 django 있음)
+      - job_name: django
+        metrics_path: /metrics
+        static_configs:
+          - targets: ["django:8000"]
+      # Redis 큐·DB 대기 수
+      - job_name: pipeline
+        scrape_interval: 10s
+        scrape_timeout: 8s
+        metrics_path: /pipeline-metrics
+        static_configs:
+          - targets: ["django:8000"]
+      # Celery worker — Pod마다
+      - job_name: worker
+        metrics_path: /metrics
+        dns_sd_configs:
+          - names: ["worker-headless.kimchi.svc.cluster.local"]
+            type: A
+            port: 9101
+            refresh_interval: 10s
+      # FastAPI — Pod마다
+      - job_name: fastapi
+        metrics_path: /metrics
+        dns_sd_configs:
+          - names: ["fastapi-headless.kimchi.svc.cluster.local"]
+            type: A
+            port: 8001
+            refresh_interval: 10s
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: kimchi
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: prometheus}
+  template:
+    metadata:
+      labels: {app: prometheus}
+    spec:
+      # PVC 소유권을 Prometheus 실행 사용자(65534)에게 (교안 09와 같음)
+      initContainers:
+        - name: init-permissions
+          image: prom/prometheus:v3.5.0
+          command: ["/bin/sh", "-c", "chown 65534:65534 /prometheus"]
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: data
+              mountPath: /prometheus
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.5.0
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=2d     # 측정 데이터 2일 보존
+          ports:
+            - containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 9090
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 768Mi}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus/prometheus.yml
+              subPath: prometheus.yml
+              readOnly: true
+            - name: data
+              mountPath: /prometheus
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: prometheus-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: kimchi
+spec:
+  selector: {app: prometheus}
+  ports:
+    - port: 9090
+      targetPort: 9090

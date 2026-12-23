@@ -1,0 +1,27 @@
+# 11 자동 확장 (K8S-H, 심화) — 기본 배포(00~10) 뒤 필요할 때만 적용  (12/23)
+#
+# 사용률 = 실제 CPU ÷ requests(500m). 20건처럼 몇 초짜리 부하로는 잘 안 잡히고,
+# 몇 분 이어지는 부하가 필요하다. Metrics Server 필요:
+#   minikube -p kimchi-k8s addons enable metrics-server
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: fastapi
+  namespace: kimchi
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: fastapi
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 60     # 급격한 축소 방지 (교안 11과 같음)

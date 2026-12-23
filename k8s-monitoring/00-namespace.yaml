@@ -1,0 +1,5 @@
+# 00 Namespace — 실습 공간 이름 (기준표 4-1: kimchi, 교안 예시 ai-lab 대신)  (12/23)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kimchi

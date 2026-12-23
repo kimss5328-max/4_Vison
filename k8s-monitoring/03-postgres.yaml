@@ -1,0 +1,69 @@
+# 03 PostgreSQL — Service 이름 db (settings.py POSTGRES_HOST)  (12/23)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+  namespace: kimchi
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate          # 같은 PVC를 두 Pod가 동시에 쓰지 않게
+  selector:
+    matchLabels: {app: db}
+  template:
+    metadata:
+      labels: {app: db}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              valueFrom: {secretKeyRef: {name: kimchi-secret, key: POSTGRES_DB}}
+            - name: POSTGRES_USER
+              valueFrom: {secretKeyRef: {name: kimchi-secret, key: POSTGRES_USER}}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: kimchi-secret, key: POSTGRES_PASSWORD}}
+            # PVC 맨 위에 lost+found가 있으면 initdb가 실패한다 → 하위 폴더 사용
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          # 반복 실패하면 컨테이너 재시작
+          livenessProbe:
+            tcpSocket:
+              port: 5432
+            periodSeconds: 10
+            failureThreshold: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: postgres-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: kimchi
+spec:
+  selector: {app: db}
+  ports:
+    - port: 5432
+      targetPort: 5432

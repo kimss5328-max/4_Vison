@@ -1,0 +1,25 @@
+# 06 DB 준비 — migrate 일회성 작업 (compose 주석: migrate는 command에 넣지 않고 따로 실행)  (12/23)
+#
+# 다시 실행할 때는 지우고 다시 만든다:
+#   k -n kimchi delete job migrate && k apply -f 06-migrate.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: kimchi
+spec:
+  backoffLimit: 6                 # db가 아직 준비 안 됐으면 다시 시도
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: kimchi-drf:k8s-monitoring
+          imagePullPolicy: IfNotPresent
+          command: ["python", "manage.py", "migrate", "--noinput"]
+          envFrom:
+            - configMapRef: {name: kimchi-config}
+            - secretRef: {name: kimchi-secret}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}

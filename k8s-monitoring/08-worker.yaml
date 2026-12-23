@@ -1,0 +1,82 @@
+# 08 Celery worker — django와 같은 이미지, 실행 명령만 다르다  (12/23)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: kimchi
+spec:
+  replicas: 1                     # K8S-F에서 k scale로 1 → 2 → 1
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels: {app: worker}
+  template:
+    metadata:
+      labels: {app: worker}
+    spec:
+      containers:
+        - name: worker
+          image: kimchi-drf:k8s-monitoring
+          imagePullPolicy: IfNotPresent
+          # 재시작해도 남는 이전 지표 파일을 지우고 실행. Pod가 2개여도 이름이 겹치지 않게 worker@<Pod 이름>
+          # 동시 처리 수는 settings.py가 CELERY_WORKER_CONCURRENCY(ConfigMap 2)로 읽는다
+          command:
+            - sh
+            - -c
+            - mkdir -p /tmp/prometheus_multiproc && rm -f /tmp/prometheus_multiproc/*.db && exec celery -A config worker -l info --hostname=worker@%h
+          ports:
+            - name: metrics
+              containerPort: 9101   # worker 지표 창구 (config/celery.py)
+          envFrom:
+            - configMapRef: {name: kimchi-config}
+            - secretRef: {name: kimchi-secret}
+          env:
+            # 없으면 worker 지표(9101)가 열리지 않는다 (기준표 3-8)
+            - name: PROMETHEUS_MULTIPROC_DIR
+              value: /tmp/prometheus_multiproc
+          # 9101이 열렸으면 worker가 준비된 것 (config/celery.py가 worker_ready 때 연다)
+          startupProbe:
+            tcpSocket:
+              port: 9101
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: 9101
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 100m, memory: 384Mi}
+            limits: {cpu: 500m, memory: 768Mi}
+          volumeMounts:
+            - name: promdir
+              mountPath: /tmp/prometheus_multiproc
+            # django와 같은 PVC (IMAGE_NOT_FOUND 방지, 기준표 3-6)
+            - name: media-lake
+              mountPath: /app/media
+              subPath: media
+            - name: media-lake
+              mountPath: /app/lake
+              subPath: lake
+      terminationGracePeriodSeconds: 45     # 처리 중인 작업을 마칠 시간
+      volumes:
+        - name: promdir
+          emptyDir:
+            medium: Memory
+        - name: media-lake
+          persistentVolumeClaim:
+            claimName: media-lake
+---
+# Prometheus가 worker Pod마다 수집하기 위한 Headless Service (기준표 3-7)
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker-headless
+  namespace: kimchi
+spec:
+  clusterIP: None
+  selector: {app: worker}
+  ports:
+    - name: metrics
+      port: 9101
+      targetPort: 9101

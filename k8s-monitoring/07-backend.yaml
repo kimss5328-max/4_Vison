@@ -1,0 +1,73 @@
+# 07 Django API 서버 — Service 이름 django (ALLOWED_HOSTS에 django가 있다, 기준표 3-1)  (12/23)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: django
+  namespace: kimchi
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: django}
+  template:
+    metadata:
+      labels: {app: django}
+    spec:
+      containers:
+        - name: django
+          image: kimchi-drf:k8s-monitoring
+          imagePullPolicy: IfNotPresent
+          command: ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef: {name: kimchi-config}
+            - secretRef: {name: kimchi-secret}
+          # probe는 Pod IP로 요청 → Host가 IP라 400. Host: localhost를 넣는다 (기준표 3-2)
+          # /health/는 PostgreSQL·Redis에 닿는지 본다 (하나라도 안 되면 503)
+          # 우리 이미지에는 gunicorn이 없어 runserver를 그대로 쓴다 (운영은 gunicorn + DEBUG False)
+          startupProbe:
+            tcpSocket:
+              port: 8000
+            periodSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            httpGet:
+              path: /health/
+              port: 8000
+              httpHeaders:
+                - name: Host
+                  value: localhost
+            periodSeconds: 5
+            timeoutSeconds: 6
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8000
+            periodSeconds: 10
+            failureThreshold: 5
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          volumeMounts:
+            - name: media-lake
+              mountPath: /app/media
+              subPath: media
+            - name: media-lake
+              mountPath: /app/lake
+              subPath: lake
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: media-lake
+          persistentVolumeClaim:
+            claimName: media-lake
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: django
+  namespace: kimchi
+spec:
+  selector: {app: django}
+  ports:
+    - port: 8000
+      targetPort: 8000

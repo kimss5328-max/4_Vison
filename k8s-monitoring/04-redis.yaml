@@ -1,0 +1,54 @@
+# 04 Redis — Celery 브로커. 큐 내용은 보존하지 않는다 (compose와 같음)  (12/23)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: kimchi
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: redis}
+  template:
+    metadata:
+      labels: {app: redis}
+    spec:
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          # AOF 방식으로 변경 기록 (교안 04와 같음)
+          args: ["redis-server", "--appendonly", "yes"]
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli ping | grep -q PONG"]
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 6379
+            periodSeconds: 10
+            failureThreshold: 5
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 256Mi}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: redis-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: kimchi
+spec:
+  selector: {app: redis}
+  ports:
+    - port: 6379
+      targetPort: 6379

@@ -1,0 +1,90 @@
+# 05 AI 서버 (FastAPI + YOLO)  (12/23)
+#
+# 모델(.pt)은 이미지에 넣지 않는다 (NDA). minikube 노드에 먼저 복사한다 (기준표 3-4):
+#   minikube -p kimchi-k8s ssh -- sudo mkdir -p /data/kimchi-model
+#   minikube -p kimchi-k8s cp <모델 경로>/<파일명>.pt /data/kimchi-model/<파일명>.pt
+# 파일명은 각자 .env 확인 (grep KIMCHI_MODEL_FILE .env) → 아래 KIMCHI_MODEL_PATH를 맞춘다.
+# 경로가 틀리면 오류 없이 더미 모드로 뜬다 → 배포 뒤 /health의 "mode": "yolo" 확인.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fastapi
+  namespace: kimchi
+spec:
+  replicas: 1                     # K8S-F에서 k scale로 1 → 2 → 1
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels: {app: fastapi}
+  template:
+    metadata:
+      labels: {app: fastapi}
+    spec:
+      containers:
+        - name: fastapi
+          image: kimchi-ai:k8s-monitoring
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8001
+          env:
+            # 컨테이너 안 환경변수는 KIMCHI_MODEL_PATH 하나 (main.py, 기준표 v2.2)
+            - name: KIMCHI_MODEL_PATH
+              value: "/models/kimchi_yolo_v4_1s.pt"     # ← 각자 .env의 KIMCHI_MODEL_FILE로 바꾸기
+          # /health는 더미 모드여도 status ok → 모델이 실제로 올라왔는지(model_loaded 1)로 본다 (기준표 3-3)
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "python -c \"import urllib.request,sys; t=urllib.request.urlopen('http://localhost:8001/metrics').read().decode(); sys.exit(0 if '\\nkimchi_ai_model_loaded 1' in t else 1)\""]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 24          # 최대 120초 (K02 가안)
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "python -c \"import urllib.request,sys; t=urllib.request.urlopen('http://localhost:8001/metrics').read().decode(); sys.exit(0 if '\\nkimchi_ai_model_loaded 1' in t else 1)\""]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          # 서버 프로세스가 살아 있는지 (반복 실패하면 재시작)
+          livenessProbe:
+            tcpSocket:
+              port: 8001
+            periodSeconds: 10
+            failureThreshold: 6
+          # limits.cpu를 1000m으로 두면 추론이 약 2배 느려지고 AL-02가 평소에도 울린다 (기준표 3-10)
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: 2000m, memory: 2Gi}
+          volumeMounts:
+            - name: model
+              mountPath: /models
+              readOnly: true
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: model
+          hostPath:
+            path: /data/kimchi-model
+            type: Directory
+---
+# 다른 서비스(worker)가 부르는 주소: http://fastapi:8001
+apiVersion: v1
+kind: Service
+metadata:
+  name: fastapi
+  namespace: kimchi
+spec:
+  selector: {app: fastapi}
+  ports:
+    - port: 8001
+      targetPort: 8001
+---
+# Prometheus가 Pod마다 수집하기 위한 Headless Service (기준표 3-7)
+apiVersion: v1
+kind: Service
+metadata:
+  name: fastapi-headless
+  namespace: kimchi
+spec:
+  clusterIP: None
+  selector: {app: fastapi}
+  ports:
+    - name: metrics
+      port: 8001
+      targetPort: 8001
