@@ -1,0 +1,41 @@
+# 11-hpa.yaml — AI Pod 자동 확장 (K8S-H, 11단락 선택 심화)
+#
+# 먼저 Metrics Server 를 켠다:
+#   minikube -p kimchi-k8s addons enable metrics-server
+#   k top pods -n kimchi          # 값이 나오면 준비 완료
+#
+# HPA 사용률 = 실제 사용량 ÷ requests
+#   05-ai.yaml 의 requests.cpu 가 500m 이므로 목표 50% = 250m.
+#   12/23 실측에서 추론 중 fastapi 가 약 960m 을 썼으므로 사용률 약 192% → 확장된다.
+#
+#   requests 를 1000m 으로 올리면 Pod 2개의 예약 합계가 노드 가용(약 3,050m)에 닿아
+#   두 번째 Pod 가 Pending 이 될 수 있다. 500m 을 유지한다.
+#
+# ⚠️ K8S-F(수동 확장) 실험 중에는 이 파일을 적용하지 않는다.
+#    HPA 가 켜져 있으면 k scale 로 바꾼 Pod 수를 되돌린다.
+#    K8S-F 가 끝난 뒤 적용한다:  k apply -f 11-hpa.yaml
+#    지울 때:                     k -n kimchi delete hpa fastapi
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: fastapi, namespace: kimchi }
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: fastapi
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies: [{ type: Pods, value: 1, periodSeconds: 30 }]
+    scaleDown:
+      stabilizationWindowSeconds: 120
+      policies: [{ type: Pods, value: 1, periodSeconds: 60 }]

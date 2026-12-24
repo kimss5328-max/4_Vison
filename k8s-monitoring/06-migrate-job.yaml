@@ -1,0 +1,29 @@
+# 06-migrate-job.yaml — DB 표 만들기 (한 번만)
+#
+# compose 에서는 사람이 따로 돌렸다:
+#   docker compose run --rm django python manage.py migrate
+# Kubernetes 에서는 Job 으로 둔다. django Pod 가 늘어도 migrate 가 중복되지 않는다.
+#
+#   k apply -f 06-migrate-job.yaml
+#   k -n kimchi wait --for=condition=complete job/kimchi-migrate --timeout=300s
+#
+# 다시 돌리려면 먼저 지운다:  k -n kimchi delete job kimchi-migrate
+apiVersion: batch/v1
+kind: Job
+metadata: { name: kimchi-migrate, namespace: kimchi }
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: kimchi-drf:k8s-monitoring
+          imagePullPolicy: IfNotPresent
+          command: ["python","manage.py","migrate","--noinput"]
+          envFrom:
+            - secretRef:    { name: kimchi-secret }   # .env 전체 (compose 의 env_file)
+            - configMapRef: { name: kimchi-config }   # 컨테이너용 주소로 덮어쓰기
+          resources:
+            requests: { cpu: "100m", memory: "256Mi" }
+            limits:   { cpu: "500m", memory: "512Mi" }

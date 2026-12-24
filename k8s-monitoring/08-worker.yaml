@@ -1,0 +1,54 @@
+# 08-worker.yaml — Celery Worker
+#
+# django 와 같은 이미지(kimchi-drf)를 쓰고 command 만 다르다. compose 와 동일.
+#   command: celery -A config worker -l info
+#   동시 처리 수는 .env 의 CELERY_WORKER_CONCURRENCY 로 들어간다 (CLI 플래그 아님).
+#
+# ⚠️ PROMETHEUS_MULTIPROC_DIR 용 emptyDir 이 꼭 필요하다.
+#    compose 의 tmpfs: /tmp/prometheus_multiproc 과 같은 역할이다.
+#    빠지면 단계별 지표(queue_wait·inference·save·total)가 기록되지 않는다.
+#
+# ⚠️ media·lake 를 django 와 같이 봐야 한다.
+#    12/23 Docker 에서 둘이 엇갈려 8건 전부 IMAGE_NOT_FOUND 로 실패했다.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: worker, namespace: kimchi }
+spec:
+  replicas: 1                      # K8S-F ② 에서 k scale 로 2 로 늘린다
+  selector: { matchLabels: { app: worker } }
+  template:
+    metadata: { labels: { app: worker } }
+    spec:
+      containers:
+        - name: worker
+          image: kimchi-drf:k8s-monitoring
+          imagePullPolicy: IfNotPresent
+          command: ["celery","-A","config","worker","-l","info"]
+          ports: [{ containerPort: 9101, name: metrics }]
+          envFrom:
+            - secretRef:    { name: kimchi-secret }
+            - configMapRef: { name: kimchi-config }
+          env:
+            - name: PROMETHEUS_MULTIPROC_DIR
+              value: "/tmp/prometheus_multiproc"
+          volumeMounts:
+            - { name: media,   mountPath: /app/media }
+            - { name: lake,    mountPath: /app/lake }
+            - { name: promdir, mountPath: /tmp/prometheus_multiproc }
+          readinessProbe:
+            # 지표 창구(9101)가 열렸으면 worker 가 떴다는 뜻
+            exec:
+              command: ["python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:9101/metrics',timeout=3).read()"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: "100m", memory: "384Mi" }
+            limits:   { cpu: "500m", memory: "768Mi" }
+      volumes:
+        - name: media
+          persistentVolumeClaim: { claimName: kimchi-media }
+        - name: lake
+          persistentVolumeClaim: { claimName: kimchi-lake }
+        - name: promdir
+          emptyDir: { medium: Memory }

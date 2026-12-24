@@ -62,7 +62,7 @@
       "id": 6,
       "type": "stat",
       "title": "P6  AI 서버 상태",
-      "description": "AI 서버 칸 = up{job=\"fastapi\"} (1 UP / 0 DOWN) · 모델 칸 = kimchi_ai_model_loaded (1 실제 / 0 더미). 서버가 꺼지면 모델 칸은 값이 끊겨 No data (12/22 수정: lastNotNull → last)",
+      "description": "AI 서버 칸 = up{job=\"fastapi\"} (1 UP / 0 DOWN) · 모델 칸 = kimchi_ai_model_loaded (1 실제 / 0 더미). 서버가 꺼지면 모델 칸은 값이 끊겨 No data (12/22 수정: lastNotNull → last) (12/24 수정: Pod 가 늘었다 줄면 사라진 Pod 의 줄이 남아 여러 개로 보여서 max() 로 묶음)",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -158,7 +158,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "up{job=\"fastapi\"}",
+          "expr": "max(up{job=\"fastapi\"}) or vector(0)",
           "legendFormat": "AI 서버",
           "instant": false,
           "range": true
@@ -169,7 +169,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "kimchi_ai_model_loaded",
+          "expr": "min(kimchi_ai_model_loaded{job=\"fastapi\"})",
           "legendFormat": "모델",
           "instant": false,
           "range": true

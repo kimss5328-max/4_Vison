@@ -1,0 +1,134 @@
+# 09-prometheus.yaml — 지표 수집
+#
+# compose 와 가장 크게 달라지는 파일이다.
+#
+#  worker · fastapi  →  Pod 별로 찾는다 (role: pod).
+#      주소를 worker:9101 하나로 고정하면 Pod 가 2개여도 1개만 수집된다.
+#      K8S-F 의 K05("새 Pod 지표도 수집되는가")를 확인하려면 Pod 별 수집이 필요하다.
+#
+#  django · pipeline →  Service 이름 그대로 둔다.
+#      ⚠️ Pod IP 로 긁으면 Host 헤더가 IP 가 되어 400 DisallowedHost 가 난다.
+#         (ALLOWED_HOSTS = ["localhost","127.0.0.1","django"])
+#         Service 이름 django 로 긁으면 Host 가 "django" 가 되어 통과한다.
+#         django 는 확장하지 않으므로 Pod 별 수집이 필요 없다.
+#
+# job 이름(django·pipeline·worker·fastapi·prometheus)은 compose 와 같게 유지한다.
+# 대시보드 8패널과 알림 3개의 PromQL 이 job="worker", job="fastapi" 를 쓰기 때문이다.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: prometheus, namespace: kimchi }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: prometheus, namespace: kimchi }
+rules:
+  - apiGroups: [""]
+    resources: ["pods","services","endpoints"]
+    verbs: ["get","list","watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: prometheus, namespace: kimchi }
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: prometheus
+subjects:
+  - { kind: ServiceAccount, name: prometheus, namespace: kimchi }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: prometheus-config, namespace: kimchi }
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 10s
+      evaluation_interval: 10s
+
+    scrape_configs:
+      - job_name: prometheus
+        static_configs:
+          - targets: ["localhost:9090"]
+
+      # --- Django: Service 이름으로 (Host 헤더 때문) ---
+      - job_name: django
+        metrics_path: /metrics
+        static_configs:
+          - targets: ["django:8000"]
+
+      - job_name: pipeline
+        metrics_path: /pipeline-metrics
+        static_configs:
+          - targets: ["django:8000"]
+
+      # --- Worker: Pod 별 ---
+      - job_name: worker
+        scrape_interval: 5s
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces: { names: ["kimchi"] }
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: worker
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: ${1}:9101
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+
+      # --- FastAPI: Pod 별 ---
+      - job_name: fastapi
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces: { names: ["kimchi"] }
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: fastapi
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: ${1}:8001
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: prometheus, namespace: kimchi }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: prometheus } }
+  template:
+    metadata: { labels: { app: prometheus } }
+    spec:
+      serviceAccountName: prometheus
+      securityContext: { fsGroup: 65534 }
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.5.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+          ports: [{ containerPort: 9090 }]
+          volumeMounts:
+            - { name: config, mountPath: /etc/prometheus }
+            - { name: data,   mountPath: /prometheus }
+          readinessProbe:
+            httpGet: { path: /-/ready, port: 9090 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: "100m", memory: "256Mi" }
+            limits:   { cpu: "500m", memory: "768Mi" }
+      volumes:
+        - name: config
+          configMap: { name: prometheus-config }
+        - name: data
+          persistentVolumeClaim: { claimName: kimchi-prometheus }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: prometheus, namespace: kimchi }
+spec:
+  selector: { app: prometheus }
+  ports: [{ port: 9090, targetPort: 9090 }]
