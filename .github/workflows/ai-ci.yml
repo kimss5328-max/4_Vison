@@ -14,6 +14,7 @@ on:
     paths:              # 이 경로가 바뀔 때만 실행 (drf만 고치면 실행되지 않는다)
       - 'ai_service/**'
       - 'ci/**'
+      - 'deploy/**'
       - '.github/workflows/ai-ci.yml'
 
 permissions:
