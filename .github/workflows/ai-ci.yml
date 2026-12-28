@@ -10,6 +10,7 @@ on:
     paths:
       - 'ai_service/**'
       - 'ci/**'
+      - 'deploy/**'
       - '.github/workflows/ai-ci.yml'
 
 # GitHub 접근 권한은 읽기로만 제한한다
