@@ -5,7 +5,7 @@ name: FastAPI CI
 on:
   push:
     # 개인 작업 브랜치. 팀 공용 브랜치에 병합한 뒤 바꾼다
-    branches: [feature/ci-ai]
+    branches: [feature/train]
     # 아래 경로가 바뀐 경우에만 실행한다 (모노레포라서 선택적으로 돈다)
     paths:
       - 'ai_service/**'
