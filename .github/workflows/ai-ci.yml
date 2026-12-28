@@ -1,0 +1,91 @@
+# AI 서버(ai_service)만 빌드하고 검사하는 CI (14회차 STEP 4-7)
+#
+# PR     : 빌드 + 검사만 한다 (main에 합치기 전에 고장을 막는다)
+# main   : 빌드 + 검사 + 이미지를 Artifact로 보관한다 (EC2에 배포할 파일)
+#
+# 모델 가중치(.pt)는 NDA라 저장소에 없다. 그래서 여기서는 dummy 모드로 API 형식만 검사한다.
+# 실제 추론(mode=yolo)은 모델을 연결할 수 있는 곳(내 PC, EC2)에서 probe.py --mode yolo로 확인한다.
+# 저장소가 공개라 실행 로그와 Artifact도 공개된다. 비밀번호·IP·모델을 넣지 않는다.
+name: FastAPI CI
+
+on:
+  push:
+    branches: [main]
+    paths:              # 이 경로가 바뀔 때만 실행 (drf만 고치면 실행되지 않는다)
+      - 'ai_service/**'
+      - 'ci/**'
+      - '.github/workflows/ai-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ai_service/**'
+      - 'ci/**'
+      - '.github/workflows/ai-ci.yml'
+  workflow_dispatch:    # Actions 화면에서 손으로 실행
+
+permissions:
+  contents: read        # 코드를 읽기만 한다
+
+env:
+  IMAGE: ai-lab-ai      # 교안 공통 규격 (5절 수동 배포, 6절 스크립트가 이 이름을 쓴다)
+  TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}   # 커밋-실행번호-시도번호
+
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: 소스코드 가져오기
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Docker 이미지 생성
+        run: docker build --platform linux/amd64 -t "$IMAGE:$TAG" ai_service
+
+      - name: 이미지에 모델 파일이 없는지 확인 (NDA)
+        run: |
+          found=$(docker run --rm --entrypoint find "$IMAGE:$TAG" /app \
+            \( -name '*.pt' -o -name '*.pth' -o -name '*.onnx' \) -print)
+          if [ -n "$found" ]; then
+            echo "::error::이미지에 모델 파일이 들어 있습니다"
+            exit 1
+          fi
+
+      - name: FastAPI 컨테이너 실행
+        run: |
+          docker run -d --name ai-test \
+            --env-file ci/ai.env.example \
+            -p 127.0.0.1:28001:8001 \
+            "$IMAGE:$TAG"
+
+      - name: API 자동 검사 (dummy 모드)
+        run: python3 ci/probe.py 28001 --mode dummy
+
+      - name: 실패하면 서버 로그 출력
+        if: failure()
+        run: docker logs --tail 100 ai-test || true
+
+      # 여기부터는 main에서만 실행한다. 위 단계가 하나라도 실패하면 실행되지 않는다.
+      - name: 배포 파일 만들기
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p release
+          docker save "$IMAGE:$TAG" | gzip > release/image.tar.gz
+          cp ci/ai.env.example release/ai.env
+          echo "$TAG" > release/tag.txt
+          ls -lh release
+
+      - name: Artifact 보관
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ai-${{ env.TAG }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0    # 이미 gzip으로 압축했다
+
+      - name: 테스트 컨테이너 정리
+        if: always()
+        run: docker rm -f ai-test || true
