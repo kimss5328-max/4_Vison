@@ -24,12 +24,11 @@ from time import perf_counter
 
 import cv2
 import numpy as np
-import torch
 from fastapi import FastAPI, File, Header, UploadFile
 from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
-from ultralytics import YOLO
 
+from detector import Detector  # (12/28) ONNX Runtime 추론
 from metrics import MODEL_LOADED, REQUESTS, STAGE  # (12/21) Prometheus 지표
 
 # 가중치 위치는 환경변수 KIMCHI_MODEL_PATH로만 받는다 (Git 제외 파일, NDA)
@@ -39,7 +38,7 @@ MODEL_KEY = "kimchi_yolo_v4_1s"  # DB AIModel.model_key와 같아야 한다
 IMGSZ = 1920                  # 교과 8 학습·평가 해상도
 CONF_MIN = 0.10               # 이 값 미만 검출만 버린다. 판정 기준(0.5)은 Django가 적용
 CONTAIN_RATIO = 0.8           # 같은 클래스 작은 박스가 큰 박스 안에 이 비율 이상 들어가면 신뢰도 낮은 쪽 제거 (1.01이면 끔)
-DEVICE = "0" if torch.cuda.is_available() else "cpu"  # GPU가 있으면 GPU
+DEVICE = "CPU"                # (12/28) ONNX Runtime CPU 판
 
 # (12/16) 로그 추가 — 규약 8-4 형식: 시각 레벨 component event key=value
 # (12/17) 로그 시각을 한국 시간 + 밀리초 + "+09:00"으로 (로그구조 md 2절, worker·화면 로그와 같게)
@@ -64,14 +63,15 @@ if not MODEL_PATH:
 else:
     try:
         load_started = perf_counter()  # (12/16)
-        model = YOLO(MODEL_PATH)
+        model = Detector(MODEL_PATH)
         # 첫 요청만 느린 문제 방지 (Django timeout 5초): 빈 이미지로 한 번 미리 추론
-        model.predict(np.zeros((640, 640, 3), dtype=np.uint8), imgsz=IMGSZ, device=DEVICE, verbose=False)
+        model.predict(np.zeros((640, 640, 3), dtype=np.uint8), IMGSZ, CONF_MIN)
         log.info("model_ready model_key=%s device=%s load_ms=%.0f", MODEL_KEY,
-                 "GPU" if DEVICE != "cpu" else "CPU", (perf_counter() - load_started) * 1000)  # (12/16)
+                 DEVICE, (perf_counter() - load_started) * 1000)  # (12/16)
     except Exception as e:
         load_error = f"모델을 불러오지 못했습니다: {MODEL_PATH} ({e})"
         log.warning("model_load_failed mode=dummy error=%s", load_error)  # (12/16) print → 로그
+        model = None  # (12/28) 불러온 뒤 첫 추론에서 실패해도 더미 모드로
 
 MODEL_LOADED.set(0 if model is None else 1)  # (12/21) 1 = yolo, 0 = 더미
 
@@ -117,7 +117,7 @@ def health():
     """AI 서버와 모델이 준비됐는지 확인"""
     if model is None:
         return {"status": "ok", "model_key": MODEL_KEY, "mode": "dummy"}  # 가중치 없음 → 더미 결과
-    return {"status": "ok", "model_key": MODEL_KEY, "mode": "yolo", "device": "GPU" if DEVICE != "cpu" else "CPU"}
+    return {"status": "ok", "model_key": MODEL_KEY, "mode": "yolo", "device": DEVICE}
 
 
 @app.get("/metrics")
@@ -160,15 +160,14 @@ def predict(file: UploadFile = File(...), x_job_id: str | None = Header(default=
             lock_wait = perf_counter() - waited  # (12/21) 로그와 지표가 같은 값을 쓰게 한 번만 잰다
             log.info("predict_start job_id=%s lock_wait_ms=%.1f", job_id, lock_wait * 1000)
             STAGE.labels("lock_wait").observe(lock_wait)  # (12/21) M06 AI 줄 대기
-            result = model.predict(image, imgsz=IMGSZ, conf=CONF_MIN, device=DEVICE, verbose=False)[0]
+            found, inference_ms = model.predict(image, IMGSZ, CONF_MIN)
     except Exception:  # GPU 메모리 부족 등: 기본 500(글자) 대신 같은 오류 형식으로 (12/14)
         log.exception("predict_error job_id=%s status=500 error=INFERENCE_FAILED", job_id)  # (12/16) 원인까지
         REQUESTS.labels("500").inc()  # (12/21) M07
         return error(500, "INFERENCE_FAILED", "AI 추론 중 오류가 났습니다")
 
     detections = []
-    for xyxy, cls, conf in zip(result.boxes.xyxy.tolist(), result.boxes.cls.tolist(), result.boxes.conf.tolist()):
-        class_id = int(cls)
+    for class_id, conf, xyxy in found:
         detections.append({
             "class_id": class_id,
             "label": model.names[class_id],          # dataset.yaml의 클래스 이름
@@ -178,7 +177,7 @@ def predict(file: UploadFile = File(...), x_job_id: str | None = Header(default=
 
     detections = remove_contained(detections)  # 같은 자리 중복 박스 정리 (12/15)
 
-    inference_ms = round(result.speed["inference"], 1)
+    inference_ms = round(inference_ms, 1)
     log.info("predict_end job_id=%s detections=%d inference_ms=%.1f duration_ms=%.1f status=200",
              job_id, len(detections), inference_ms, (perf_counter() - started) * 1000)  # (12/16)
     REQUESTS.labels("200").inc()  # (12/21) M07. 추론 시간은 worker가 stage="inference"로 기록

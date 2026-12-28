@@ -12,7 +12,7 @@ source "$HOME/.config/vision14/target"
 : "${KEY:?target 파일에 KEY가 없습니다}" "${EC2_IP:?target 파일에 EC2_IP가 없습니다}"
 
 RELEASES="$HOME/vision14-releases"
-NEED_MB=5000   # 이전 버전을 남긴 채 새 이미지(약 3.9GB)를 받는 데 필요한 여유
+NEED_MB=1500   # 이전 버전을 남긴 채 새 이미지(약 700MB)를 받는 데 필요한 여유
 OPT=(-o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=10
      -o ServerAliveInterval=15 -i "$KEY")
 

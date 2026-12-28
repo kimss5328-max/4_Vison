@@ -12,7 +12,7 @@ NAME=vision14-ai
 PREV=vision14-previous
 BASE="$HOME/vision14"
 MODEL_DIR="$BASE/models"
-MODEL_FILE=kimchi_yolo_v4_1s.pt
+MODEL_FILE=kimchi_yolo_v4_1s.onnx
 
 d() { sudo -n docker "$@"; }
 exists() { d inspect "$1" >/dev/null 2>&1 </dev/null; }
