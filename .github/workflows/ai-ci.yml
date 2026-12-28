@@ -1,0 +1,82 @@
+# FastAPI(ai_service)만 빌드하고 검사한다. 통과한 이미지는 Artifact로 보관한다.
+# EC2 배포는 아직 하지 않는다 (CD는 다음 단계).
+name: FastAPI CI
+
+on:
+  push:
+    # feature/PM은 main에 합치기 전에 시험하려고 넣었다. 합친 뒤에는 지워도 된다.
+    branches: [main, feature/PM]
+    # 아래 파일이 바뀐 push에서만 실행한다. Django만 고치면 실행되지 않는다.
+    paths:
+      - 'ai_service/**'
+      - 'ci/**'
+      - '.github/workflows/ai-ci.yml'
+
+# 이 작업이 GitHub에서 할 수 있는 일을 코드 읽기로 제한한다.
+permissions:
+  contents: read
+
+env:
+  IMAGE: kimchi-ai
+  CONTAINER: kimchi-ai-test
+  # 커밋SHA-실행ID-시도번호. EC2에서 어떤 코드로 만든 이미지인지 추적한다.
+  TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: 소스코드 가져오기
+        uses: actions/checkout@v7
+
+      - name: FastAPI 이미지 빌드
+        run: docker build --platform linux/amd64 -t "$IMAGE:$TAG" ai_service
+
+      # 저장소가 공개라서 Artifact도 다른 사람이 받을 수 있다. 모델(NDA)이 섞이면 중단한다.
+      - name: 이미지에 모델 파일이 없는지 확인
+        run: |
+          found=$(docker run --rm --entrypoint find "$IMAGE:$TAG" /app -name '*.pt' -o -name '*.pth' -o -name '*.onnx')
+          if [ -n "$found" ]; then
+            echo "::error::이미지에 모델 파일이 들어 있음: $found"
+            exit 1
+          fi
+
+      - name: 컨테이너 실행
+        run: |
+          docker run -d --name "$CONTAINER" \
+            --env-file ci/ai.env.example \
+            -p 127.0.0.1:28001:8001 \
+            "$IMAGE:$TAG"
+
+      # CI에는 모델이 없으므로 더미 모드로 API 형식만 검사한다.
+      # 실제 모델 추론은 EC2에 배포할 때 probe.py를 yolo 모드로 실행해 확인한다.
+      - name: API 자동 검사
+        run: python3 ci/probe.py 28001 --mode dummy
+
+      - name: 실패하면 서버 로그 출력
+        if: failure()
+        run: docker logs --tail 100 "$CONTAINER" || true
+
+      # 앞 단계가 하나라도 실패하면 여기부터는 실행되지 않는다.
+      - name: 배포 파일 만들기
+        run: |
+          set -o pipefail
+          mkdir -p release
+          docker save "$IMAGE:$TAG" | gzip > release/image.tar.gz
+          cp ci/ai.env.example release/ai.env
+          echo "$TAG" > release/tag.txt
+          ls -lh release
+
+      - name: Artifact 저장
+        uses: actions/upload-artifact@v7
+        with:
+          name: ai-${{ env.TAG }}
+          path: release/
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: 테스트 컨테이너 정리
+        if: always()
+        run: docker rm -f "$CONTAINER" || true
