@@ -1,7 +1,7 @@
 # FastAPI(ai_service)만 빌드하고 검사한다. 통과한 이미지는 Artifact로 보관한다.
-# EC2 배포는 아직 하지 않는다 (CD는 다음 단계).
+# EC2 배포는 내 PC의 deploy/watch.sh가 이 CI의 성공을 확인한 뒤 실행한다.
 name: FastAPI CI
-
+  
 on:
   push:
     # feature/PM은 main에 합치기 전에 시험하려고 넣었다. 합친 뒤에는 지워도 된다.
@@ -10,6 +10,7 @@ on:
     paths:
       - 'ai_service/**'
       - 'ci/**'
+      - 'deploy/**'
       - '.github/workflows/ai-ci.yml'
 
 # 이 작업이 GitHub에서 할 수 있는 일을 코드 읽기로 제한한다.
