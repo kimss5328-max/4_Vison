@@ -1,0 +1,54 @@
+# 02-pvc.yaml — 저장 공간
+#
+# compose 의 bind mount 와 named volume 을 PVC 로 바꾼다.
+#   ./drf/media  →  kimchi-media    (django·worker 가 같이 본다)
+#   ./drf/lake   →  kimchi-lake     (django·worker 가 같이 본다)
+#   kimchi_postgres_data →  kimchi-pgdata
+#   prometheus_data      →  kimchi-prometheus
+#   grafana_data         →  kimchi-grafana
+#
+# media·lake 는 django 와 worker 가 반드시 같은 공간을 봐야 한다.
+# 12/23 Docker 에서 둘이 엇갈려 8건 전부 IMAGE_NOT_FOUND 로 실패했다.
+# worker 가 2개로 늘어나도 마찬가지다.
+#
+# minikube 는 단일 노드라 hostPath 기반 standard 클래스로 여러 Pod 가 같은 폴더를 쓴다.
+# ReadWriteMany 가 거부되면 ReadWriteOnce 로 바꿔도 같은 노드 안에서는 동작한다.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: kimchi-media, namespace: kimchi }
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: standard
+  resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: kimchi-lake, namespace: kimchi }
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: standard
+  resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: kimchi-pgdata, namespace: kimchi }
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: standard
+  resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: kimchi-prometheus, namespace: kimchi }
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: standard
+  resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: kimchi-grafana, namespace: kimchi }
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: standard
+  resources: { requests: { storage: 2Gi } }

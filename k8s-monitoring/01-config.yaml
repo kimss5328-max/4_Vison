@@ -1,0 +1,19 @@
+# 01-config.yaml — compose 의 environment: 에 해당하는 값
+#
+# compose 구조를 그대로 옮긴다.
+#   env_file: .env          →  Secret kimchi-secret (envFrom 으로 통째로)
+#   environment: {...}      →  이 ConfigMap (Secret 보다 뒤에 두어 덮어쓴다)
+#
+# 비밀번호는 여기 쓰지 않는다. .env 에서 Secret 을 만든다.
+#   k -n kimchi create secret generic kimchi-secret --from-env-file=.env
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kimchi-config
+  namespace: kimchi
+data:
+  # compose 의 django·worker environment: 와 같은 값
+  POSTGRES_HOST: "db"
+  POSTGRES_PORT: "5432"          # 컨테이너 안에서는 5433 이 아니라 5432
+  AI_SERVICE_URL: "http://fastapi:8001"
+  CELERY_BROKER_URL: "redis://redis:6379/0"

@@ -1,0 +1,63 @@
+# 05-ai.yaml — FastAPI (AI 추론)
+#
+# compose 에서 fastapi 는 env_file 을 쓰지 않고 KIMCHI_MODEL_PATH 하나만 받는다. 그대로 옮긴다.
+#     environment: KIMCHI_MODEL_PATH: "/models/${KIMCHI_MODEL_FILE}"
+#     volumes:     "${KIMCHI_MODEL_DIR}:/models:ro"
+#
+# 꼭 지킬 세 가지
+#  1) Probe 를 /health 로 두지 않는다.
+#     12/23 아침 모델을 못 읽어 더미로 떴는데 /health 가 {"status":"ok","mode":"dummy"} 를 반환했다.
+#     /health 로 판정하면 더미 Pod 가 Ready 로 찍혀 K8S-E 복구 판정을 믿을 수 없다.
+#     kimchi_ai_model_loaded 는 1=yolo, 0=더미 이므로 이 값을 본다.
+#  2) limits.cpu 를 1000m 으로 두지 않는다.
+#     scripts/README.md 7절: --cpus 1 → 2,089ms (정상 1,073ms 의 약 2배), --cpus 2 → 변화 없음.
+#     1코어로 묶으면 측정값이 왜곡되고 AL-02(1초 초과)가 평상시에도 울린다.
+#  3) 모델 .pt 는 NDA 라 이미지에 넣지 않는다. 노드에 복사하고 읽기 전용으로 연결한다.
+#       minikube -p kimchi-k8s ssh -- sudo mkdir -p /data/kimchi-model
+#       minikube -p kimchi-k8s cp <모델폴더>/<모델파일>.pt /data/kimchi-model/
+#
+# ⚠️ KIMCHI_MODEL_PATH 의 파일 이름을 자신의 .env 와 맞춘다.
+#    .env.example 에는 kimchi_v4_1_best.pt 로 적혀 있으나
+#    12/23 실제 컨테이너에 있던 파일은 kimchi_yolo_v4_1s.pt 였다 (/health 의 model_key 로 확인).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: fastapi, namespace: kimchi }
+spec:
+  replicas: 1                      # K8S-F ③ 에서 k scale 로 2 로 늘린다
+  selector: { matchLabels: { app: fastapi } }
+  template:
+    metadata: { labels: { app: fastapi } }
+    spec:
+      containers:
+        - name: fastapi
+          image: kimchi-ai:k8s-monitoring
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8001, name: http }]
+          env:
+            - name: KIMCHI_MODEL_PATH
+              value: "/models/kimchi_yolo_v4_1s.pt"
+          volumeMounts:
+            - { name: model, mountPath: /models, readOnly: true }
+          startupProbe:
+            exec:
+              command: ["python", "-c", "import sys,urllib.request;t=urllib.request.urlopen('http://localhost:8001/metrics',timeout=3).read().decode();sys.exit(0 if any(l.startswith('kimchi_ai_model_loaded ') and float(l.split()[1])==1 for l in t.splitlines()) else 1)"]
+            periodSeconds: 5
+            failureThreshold: 24         # 최대 120초 (YOLO·torch 로딩은 교안 ONNX 보다 느리다)
+          readinessProbe:
+            exec:
+              command: ["python", "-c", "import sys,urllib.request;t=urllib.request.urlopen('http://localhost:8001/metrics',timeout=3).read().decode();sys.exit(0 if any(l.startswith('kimchi_ai_model_loaded ') and float(l.split()[1])==1 for l in t.splitlines()) else 1)"]
+            periodSeconds: 10
+          resources:
+            requests: { cpu: "500m",  memory: "1Gi" }
+            limits:   { cpu: "2000m", memory: "2Gi" }
+      volumes:
+        - name: model
+          hostPath: { path: /data/kimchi-model, type: Directory }
+---
+# worker 가 http://fastapi:8001 로 부른다. Pod 가 2개면 번갈아 간다.
+apiVersion: v1
+kind: Service
+metadata: { name: fastapi, namespace: kimchi }
+spec:
+  selector: { app: fastapi }
+  ports: [{ port: 8001, targetPort: 8001 }]

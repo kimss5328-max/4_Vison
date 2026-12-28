@@ -1,0 +1,57 @@
+# 07-django.yaml — Django (검사 접수·조회)
+#
+# ⚠️ Probe 에 Host 헤더를 꼭 넣는다.
+#    probe 는 Pod IP 로 요청하므로 Host 가 IP 가 되는데,
+#    settings.py 의 ALLOWED_HOSTS 가 ["localhost","127.0.0.1","django"] 라
+#    Host 헤더가 없으면 400 DisallowedHost 가 나고 Ready 가 되지 않는다.
+#
+# ⚠️ 서비스 이름을 django 로 둔다. 교안처럼 backend 로 바꾸면
+#    Prometheus 수집도 400 이 되고 알림 PromQL 도 고쳐야 한다.
+#
+# envFrom 순서: Secret(.env 전체) → ConfigMap(덮어쓰기).
+# compose 의 env_file + environment 와 같은 효과다.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: django, namespace: kimchi }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: django } }
+  template:
+    metadata: { labels: { app: django } }
+    spec:
+      containers:
+        - name: django
+          image: kimchi-drf:k8s-monitoring
+          imagePullPolicy: IfNotPresent
+          command: ["python","manage.py","runserver","0.0.0.0:8000"]
+          ports: [{ containerPort: 8000, name: http }]
+          envFrom:
+            - secretRef:    { name: kimchi-secret }
+            - configMapRef: { name: kimchi-config }
+          volumeMounts:
+            - { name: media, mountPath: /app/media }
+            - { name: lake,  mountPath: /app/lake }
+          readinessProbe:
+            httpGet:
+              path: /health/
+              port: 8000
+              httpHeaders:
+                - { name: Host, value: localhost }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: "100m", memory: "256Mi" }
+            limits:   { cpu: "500m", memory: "512Mi" }
+      volumes:
+        - name: media
+          persistentVolumeClaim: { claimName: kimchi-media }
+        - name: lake
+          persistentVolumeClaim: { claimName: kimchi-lake }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: django, namespace: kimchi }
+spec:
+  selector: { app: django }
+  ports: [{ port: 8000, targetPort: 8000 }]

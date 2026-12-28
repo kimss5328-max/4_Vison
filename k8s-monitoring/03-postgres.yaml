@@ -1,0 +1,47 @@
+# 03-postgres.yaml — DB
+# compose 와 같은 서비스 이름 db. 컨테이너끼리는 db:5432.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: db, namespace: kimchi }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: db } }
+  template:
+    metadata: { labels: { app: db } }
+    spec:
+      containers:
+        - name: db
+          image: postgres:16
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 5432 }]
+          env:
+            - name: POSTGRES_DB
+              valueFrom: { secretKeyRef: { name: kimchi-secret, key: POSTGRES_DB } }
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: kimchi-secret, key: POSTGRES_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: kimchi-secret, key: POSTGRES_PASSWORD } }
+            # PVC 루트에 lost+found 가 있으면 초기화가 실패하므로 하위 폴더를 쓴다
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - { name: pgdata, mountPath: /var/lib/postgresql/data }
+          readinessProbe:
+            exec:
+              command: ["sh","-c","pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 10
+          resources:
+            requests: { cpu: "100m", memory: "256Mi" }
+            limits:   { cpu: "500m", memory: "512Mi" }
+      volumes:
+        - name: pgdata
+          persistentVolumeClaim: { claimName: kimchi-pgdata }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: db, namespace: kimchi }
+spec:
+  selector: { app: db }
+  ports: [{ port: 5432, targetPort: 5432 }]

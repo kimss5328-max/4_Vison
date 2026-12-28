@@ -1,0 +1,6 @@
+# 00-namespace.yaml — 우리 서비스가 들어갈 공간
+# 교안은 ai-lab, 우리는 kimchi.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kimchi

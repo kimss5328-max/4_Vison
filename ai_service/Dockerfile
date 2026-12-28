@@ -32,3 +32,9 @@ EXPOSE 8001
 
 # 과제 ② 지정. 0.0.0.0이어야 호스트와 다른 컨테이너(django·worker)에서 접속된다.
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"]
+
+# 자동 배포 확인용 버전 표시
+LABEL edu.vision14.revision="cd-test-01"
+
+# 자동 배포 확인용 버전 표시
+LABEL edu.vision14.revision="cd-test-01"
