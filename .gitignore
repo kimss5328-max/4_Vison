@@ -37,3 +37,9 @@ lake/
 runs/
 *.log
 scripts/results/
+
+# Docker 이미지 tar (CI/CD, 14회차)
+*.tar
+
+# Docker 이미지 tar (CI/CD, 14회차)
+*.tar
