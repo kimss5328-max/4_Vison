@@ -1,0 +1,6 @@
+# 엣지 장비(16회차) FastAPI 수집 대상 예시.
+# 이 파일을 edge-ai.yml로 복사하고 자기 장비 IP를 적는다.
+# edge-ai.yml은 .gitignore에 있어 저장소에 올라가지 않는다 (IP 비공개 규약).
+- targets: ["192.168.40.XXX:8001"]
+  labels:
+    device: edge

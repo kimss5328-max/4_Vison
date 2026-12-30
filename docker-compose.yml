@@ -89,6 +89,8 @@ services:
     restart: unless-stopped
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # (12/30, 101번) 엣지 장비 수집 대상. IP는 Git 제외 파일에 둔다
+      - ./monitoring/targets:/etc/prometheus/targets:ro
       - prometheus_data:/prometheus
     ports:
       - "9090:9090"

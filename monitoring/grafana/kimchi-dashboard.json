@@ -678,6 +678,124 @@
           "range": true
         }
       ]
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "P6b  엣지 AI 서버 상태",
+      "description": "엣지 장비 칸 = up{job=\"fastapi-edge\"} (1 UP / 0 DOWN) · 모델 칸 = kimchi_ai_model_loaded (1 실제 / 0 더미). (12/30, 103번) 16회차에서 추론을 장비로 옮기면서 추가. P6은 클러스터 안 FastAPI, 이 패널은 장비를 본다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 25
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "textMode": "auto",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "UP",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "더미",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "실제",
+                        "color": "green",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "max(up{job=\"fastapi-edge\"}) or vector(0)",
+          "legendFormat": "엣지 AI 서버",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "min(kimchi_ai_model_loaded{job=\"fastapi-edge\"})",
+          "legendFormat": "엣지 모델",
+          "instant": false,
+          "range": true
+        }
+      ]
     }
   ]
 }

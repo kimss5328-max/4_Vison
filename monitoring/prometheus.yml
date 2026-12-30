@@ -34,3 +34,10 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["fastapi:8001"]
+  # M07 - 엣지 장비 FastAPI (16회차, 101번)
+  # 대상 IP는 사람마다 달라 targets/edge-ai.yml로 분리했다 (Git 제외).
+  # 파일이 없으면 대상 0개로 조용히 지나가므로 다른 팀원에게 영향 없다.
+  - job_name: fastapi-edge
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/*.yml"]
