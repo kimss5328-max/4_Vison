@@ -558,3 +558,90 @@ class FailStaleTest(AsyncInspectBase):
         self.assertEqual(InspectionJob.fail_stale(), 0)
         self.assertEqual(self.status_of(success), "SUCCESS")
         self.assertEqual(self.status_of(failed), "FAILED")
+
+
+@override_settings(PI_READ_TOKEN="pi-test-token")
+class RecentJobsTest(TestCase):
+    """GET /api/jobs/ — Raspberry Pi 신호등이 읽는 최근 검사 결과 (12/30)"""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="worker_pi", password="pw-test-1234")
+        self.client = APIClient()
+
+    def get(self, auth="Bearer pi-test-token"):
+        headers = {"HTTP_AUTHORIZATION": auth} if auth is not None else {}
+        return self.client.get("/api/jobs/", **headers)
+
+    def make_job(self, status, decision=None, minutes_ago=0):
+        image = UploadedImage.objects.create(user=self.user, folder_name="pi",
+                                             original_name=f"{uuid.uuid4()}.jpg", file_path="x.jpg")
+        job = InspectionJob.objects.create(request_id=f"req-{uuid.uuid4()}", user=self.user,
+                                           image=image, status=status)
+        InspectionJob.objects.filter(pk=job.pk).update(
+            created_at=timezone.now() - timedelta(minutes=minutes_ago))
+        if decision:
+            InferenceEvent.objects.create(event_id=f"evt-{uuid.uuid4()}", job=job, decision=decision,
+                                          threshold=0.5,
+                                          ai_model=AIModel.objects.get(model_key="kimchi_yolo_v4_1s"))
+        return job
+
+    def assert_401(self, res):
+        self.assertEqual(res.status_code, 401)
+        self.assertEqual(res.json()["error"]["code"], "INVALID_PI_TOKEN")
+
+    def test_latest_first(self):
+        """최신순이고 필드는 id·status·decision 세 개뿐"""
+        ok = self.make_job("SUCCESS", "OK", minutes_ago=2)
+        ng = self.make_job("SUCCESS", "NG", minutes_ago=1)
+        res = self.get()
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), [
+            {"id": str(ng.pk), "status": "SUCCESS", "decision": "NG"},
+            {"id": str(ok.pk), "status": "SUCCESS", "decision": "OK"},
+        ])
+
+    def test_unfinished_and_failed_have_no_decision(self):
+        """검사 중·실패는 decision이 null (실패를 NG로 보이지 않는다)"""
+        for status in ("PENDING", "RUNNING", "FAILED"):
+            job = self.make_job(status)
+            self.assertEqual(self.get().json()[0],
+                             {"id": str(job.pk), "status": status, "decision": None})
+
+    def test_unknown_decision(self):
+        self.make_job("SUCCESS", "UNKNOWN")
+        self.assertEqual(self.get().json()[0]["decision"], "UNKNOWN")
+
+    def test_empty_list(self):
+        res = self.get()
+        self.assertEqual((res.status_code, res.json()), (200, []))
+
+    def test_limit_and_one_query(self):
+        """검사가 많아도 10건만, DB 조회는 1번"""
+        for i in range(12):
+            self.make_job("SUCCESS", "OK", minutes_ago=i)
+        with CaptureQueriesContext(connection) as queries:
+            res = self.get()
+        self.assertEqual(len(res.json()), 10)
+        self.assertEqual(len(queries), 1)
+
+    def test_wrong_token_is_401(self):
+        self.make_job("SUCCESS", "NG")
+        for auth in (None, "", "Bearer", "Bearer ", "Bearer wrong", "pi-test-token", "Basic pi-test-token"):
+            with self.subTest(auth=auth):
+                self.assert_401(self.get(auth))
+
+    @override_settings(PI_READ_TOKEN="")
+    def test_empty_server_token_blocks_all(self):
+        """서버에 토큰을 설정하지 않으면 빈 토큰으로도 열리지 않는다"""
+        for auth in (None, "Bearer", "Bearer ", "Bearer pi-test-token"):
+            with self.subTest(auth=auth):
+                self.assert_401(self.get(auth))
+
+    def test_read_only(self):
+        res = self.client.post("/api/jobs/", HTTP_AUTHORIZATION="Bearer pi-test-token")
+        self.assertEqual(res.status_code, 405)
+
+    def test_pi_token_does_not_open_other_api(self):
+        """Pi 토큰으로는 다른 API를 쓸 수 없다"""
+        res = self.client.get(URL, HTTP_AUTHORIZATION="Bearer pi-test-token")
+        self.assertEqual(res.status_code, 401)

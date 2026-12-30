@@ -211,6 +211,10 @@ SIMPLE_JWT = {
     "ROTATE_REFRESH_TOKENS": True,
 }
 
+# Raspberry Pi 신호등의 조회 전용 토큰 (12/30 16회차). 실제 값은 .env에만 적는다.
+# 비어 있으면 /api/jobs/ 는 모든 요청을 401로 막는다
+PI_READ_TOKEN = os.getenv("PI_READ_TOKEN", "").strip()
+
 # =============================================================================
 # Celery (12/16 10회차 비동기 검사)
 #   worker 실행: celery -A config worker -l info

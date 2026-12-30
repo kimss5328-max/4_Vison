@@ -15,6 +15,7 @@ kimchi 앱 views — 08 API 명세서 2절 함수 9개
 오류는 ApiError(상태 코드, 코드, 메시지)로 낸다 → {"error": {"code", "message"}}
 """
 
+import hmac                                     # Pi 조회 토큰 비교 (12/30)
 import logging
 import os
 import uuid
@@ -32,7 +33,7 @@ from django.template import TemplateDoesNotExist
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import exceptions, status
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated
 # from rest_framework_simplejwt.authentication import JWTAuthentication  [장치 연결 시 해제, V-4]
 from rest_framework.response import Response
@@ -65,6 +66,7 @@ from .serializers import (
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp"}
 IMAGE_PAGE_SIZE = 20   # 이미지 목록 한 페이지 장수 (12/10 결정)
+RECENT_JOBS_LIMIT = 10  # Pi가 읽는 최근 검사 건수 (12/30)
 
 
 # =============================================================================
@@ -459,3 +461,36 @@ def health(request):
     """
     body, status_code = check_services()
     return JsonResponse(body, status=status_code)
+
+
+# ── Raspberry Pi 신호등 — GET /api/jobs/ (12/30 16회차, 작업표 81번) ──────────
+def _check_pi_token(request):
+    """헤더 Authorization: Bearer <PI_READ_TOKEN> 확인. 틀리거나 서버에 토큰이 없으면 401"""
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    expected = settings.PI_READ_TOKEN
+    valid = scheme.lower() == "bearer" and hmac.compare_digest(
+        token.strip().encode(), expected.encode()
+    )
+    if not expected or not valid:
+        raise ApiError(401, "INVALID_PI_TOKEN", "조회 전용 토큰이 없거나 틀렸습니다")
+
+
+@api_view(["GET"])
+@authentication_classes([])          # JWT 인증이 Pi 토큰을 먼저 거부하지 않게 끈다. 확인은 _check_pi_token이 한다
+@permission_classes([AllowAny])
+def recent_jobs(request):
+    """최근 검사 결과 목록 (최신순, 읽기만 한다)
+
+    [{"id", "status", "decision"}, ...]
+    status:   PENDING / RUNNING / SUCCESS / FAILED
+    decision: OK / NG / UNKNOWN. 검사 중이거나 실패하면 null (실패를 NG로 보이지 않는다)
+    """
+    _check_pi_token(request)
+    rows = InspectionJob.objects.order_by("-created_at").values_list(
+        "id", "status", "inferenceevent__decision"
+    )[:RECENT_JOBS_LIMIT]
+    return Response([
+        {"id": str(job_id), "status": job_status,
+         "decision": decision if job_status == "SUCCESS" else None}
+        for job_id, job_status, decision in rows
+    ])
