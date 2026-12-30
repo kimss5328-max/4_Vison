@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>검사 신호등 · Raspberry Pi</title>
+<!-- 16-02 부록 A 기준. 우리 프로젝트에 맞게 고칠 곳 없음 (12/30) -->
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#09121c;color:#f4f8fa;font:16px/1.5 system-ui,sans-serif;
+ min-height:100vh;display:grid;place-items:center;padding:18px}
+main{width:min(100%,620px);min-width:0;background:#111f2e;border:1px solid #324352;
+ border-radius:24px;padding:clamp(18px,4vw,36px);--accent:#a9c9f6}
+header,section,dl div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{font-size:13px;letter-spacing:.06em;color:#afc1d3}
+header b{color:#73dfdf}
+h1{font-size:24px;margin:5px 0 20px}
+section{background:#08131e;border-radius:18px;text-align:center;padding:22px 6px}
+section div{width:50%;font-weight:700;color:#99abbc}
+i{display:block;width:clamp(72px,22vw,132px);aspect-ratio:1;margin:0 auto 14px;
+ border-radius:50%;background:#202f40;border:5px solid #3c5065}
+[data-s=OK]{--accent:#35e58c}
+[data-s=NG]{--accent:#ff5666}
+[data-s=OK] #green i,[data-s=NG] #red i{background:var(--accent);
+ border-color:var(--accent);box-shadow:0 0 28px var(--accent),inset 0 0 14px #ffffff88}
+[data-s=OK] #green,[data-s=NG] #red{color:var(--accent)}
+[data-s=RUNNING]{--accent:#ffdc70}
+[data-s=ERROR],[data-s=UNKNOWN]{--accent:#ffb375}
+h2{text-align:center;margin:18px 0 3px;color:var(--accent);font-size:32px}
+p{text-align:center;margin:0 0 20px;color:#d2e1ed}
+dl{margin:0;font-size:15px}
+dl div{padding:9px 0;border-top:1px solid #304052}
+dt{color:#a6bbce;flex-shrink:0}
+dd{margin:0;text-align:right;overflow-wrap:anywhere}
+#jid{font:14px/1.5 monospace}
+@media(max-width:460px){dl div:last-child{display:block}#jid{text-align:left}}
+</style>
+</head>
+<body>
+<main id="panel">
+<header><b>VISION AI</b><span>Raspberry Pi · IoT</span></header>
+<h1>AI 검사 신호등</h1>
+<section aria-label="판정 표시등">
+  <div id="green"><i></i>OK · 정상</div>
+  <div id="red"><i></i>NG · 불일치</div>
+</section>
+<h2 id="title" aria-live="polite">연결 중</h2>
+<p id="detail"></p>
+<dl>
+  <div><dt>작업 상태</dt><dd id="task"></dd></div>
+  <div><dt>검사 입력</dt><dd id="sample"></dd></div>
+  <div><dt>추론 결과</dt><dd id="label"></dd></div>
+  <div><dt>상태 변경 시각 · 한국</dt><dd id="stamp"></dd></div>
+  <div><dt>검사 ID</dt><dd id="jid"></dd></div>
+</dl>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const titles = {START:"연결 중", WAITING:"검사 대기", RUNNING:"검사 중",
+  OK:"OK · 정상", NG:"NG · 불량", UNKNOWN:"판정 보류", ERROR:"오류"};
+function draw(x){
+  const demo = ["rocket","astronaut"].includes(x.sample);
+  el("panel").dataset.s = x.status;
+  el("red").lastChild.textContent = demo ? "NG · 불일치" : "NG · 이물";
+  el("title").textContent = demo && x.status==="NG" ? "NG · 불일치" :
+    titles[x.status] || "상태 확인";
+  el("detail").textContent = x.detail || "";
+  for(const key of ["task","sample","label"]) el(key).textContent = x[key] || "—";
+  el("jid").textContent = x.job_id || "—";
+  el("stamp").textContent = x.time || "—";
+}
+async function poll(){
+  const c = new AbortController();
+  const timer = setTimeout(()=>c.abort(),3000);
+  try{
+    const r = await fetch("/api/status",{cache:"no-store",signal:c.signal});
+    if(!r.ok) throw Error();
+    draw(await r.json());
+  }catch{
+    draw({status:"ERROR",detail:"Pi 웹 서버 또는 SSH 연결을 확인하세요."});
+  }finally{
+    clearTimeout(timer);
+    setTimeout(poll,800);
+  }
+}
+poll();
+</script>
+</body>
+</html>
