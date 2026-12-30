@@ -31,6 +31,9 @@ urlpatterns = [
     path("dashboard/", views.dashboard, name="dashboard"),                  # 8 GET  HTML
     path("dashboard/stats/", views.dashboard_stats, name="dashboard_stats"),  # 9 GET  통계
 
+    # Raspberry Pi 신호등 — 로그인 대신 조회 전용 토큰 (12/30)
+    path("api/jobs/", views.recent_jobs, name="recent_jobs"),               # GET 최근 검사 결과
+
     # Prometheus 수집 주소 — 끝에 / 없음, monitoring/prometheus.yml과 같아야 한다 (12/21)
     path("metrics", metrics_view, name="metrics"),                          # job="django"
     path("pipeline-metrics", pipeline_metrics, name="pipeline_metrics"),    # job="pipeline"
