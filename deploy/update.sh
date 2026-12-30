@@ -1,89 +1,83 @@
 #!/usr/bin/env bash
-# EC2에서 실행된다. STEP 5-3에서 직접 실행했던 Docker 명령어를 자동화한 파일이다.
-# 새 이미지를 등록하고 기존 FastAPI 컨테이너를 교체한다.
-# 추론 테스트에 실패하면 이전 컨테이너로 복구한다.
-
-# 명령어 실행 중 오류가 발생하면 중단
+# [EC2에서 실행] 새 이미지를 등록하고 FastAPI 컨테이너를 교체한다. send.sh가 호출한다.
+# 이미지(image.tar.gz)는 파일로 저장하지 않고 표준입력으로 받는다. 디스크를 아끼기 위해서다.
 set -euo pipefail
 
-# 전달받은 이미지 태그
 TAG="${1:?배포할 TAG를 입력하세요}"
-
-# 이미지 태그 형식 확인 (커밋SHA-실행ID-시도번호)
+KEEP_OLD="${2:?yes 또는 no}"   # yes: 이전 버전을 남긴다 / no: 디스크가 부족해 먼저 지운다
 [[ "$TAG" =~ ^[0-9a-f]{40}-[0-9]+-[0-9]+$ ]]
 
-# EC2 배포 폴더로 이동
-cd "$HOME/vision14"
+IMAGE=kimchi-ai
+NAME=vision14-ai
+PREV=vision14-previous
+BASE="$HOME/vision14"
+MODEL_DIR="$BASE/models"
+MODEL_FILE=kimchi_yolo_v4_1s.onnx
 
-# 동시에 여러 배포가 실행되지 않도록 잠금 설정
-exec 9>update.lock
-flock -n 9 || {
-    echo "다른 배포가 진행 중입니다."
-    exit 1
+d() { sudo -n docker "$@"; }
+exists() { d inspect "$1" >/dev/null 2>&1 </dev/null; }
+
+# 컨테이너와 그 이미지를 함께 지운다.
+remove_with_image() {
+  local img
+  img=$(d inspect -f '{{.Image}}' "$1" </dev/null)
+  d rm -f "$1" >/dev/null </dev/null
+  d rmi -f "$img" >/dev/null 2>&1 </dev/null || true
 }
 
-# 전달받은 배포 버전 폴더로 이동
-cd "$TAG"
+# 두 배포가 동시에 실행되지 않게 잠근다.
+exec 9>"$BASE/update.lock"
+flock -n 9 || { echo "다른 배포가 진행 중입니다."; exit 1; }
 
-# 배포 버전과 필수 파일 확인
+cd "$BASE/$TAG"
 test "$(cat tag.txt)" = "$TAG"
 test -s ai.env
 test -s probe.py
 
-# 새로운 Docker 이미지 등록
-sudo -n docker load -i image.tar.gz
+# 두 버전 전의 컨테이너를 정리한다.
+if exists "$NAME" && exists "$PREV"; then remove_with_image "$PREV"; fi
 
-# CI가 만든 이름(kimchi-ai)을 배포용 이름으로 붙인다. 용량은 늘지 않는다.
-sudo -n docker tag "kimchi-ai:$TAG" "ai-lab-ai:$TAG"
-
-# 이미지가 정상적으로 등록되었는지 확인
-sudo -n docker image inspect "ai-lab-ai:$TAG" >/dev/null
-
-# 현재 실행 중인 FastAPI 컨테이너 확인
-OLD_ID=$(sudo -n docker inspect -f '{{.Id}}' vision14-ai)
-
-# 이전 배포의 백업 컨테이너가 있다면 정리
-if sudo -n docker inspect vision14-previous >/dev/null 2>&1; then
-    sudo -n docker rm vision14-previous
+if [[ "$KEEP_OLD" == no ]] && exists "$NAME"; then
+  echo "[1/3] 디스크가 부족해 이전 버전을 먼저 지웁니다 (서비스 잠시 중단)"
+  remove_with_image "$NAME"
 fi
 
-# 현재 컨테이너를 백업 이름으로 변경
-sudo -n docker rename "$OLD_ID" vision14-previous
+echo "[2/3] 새 이미지 등록"
+gunzip -c | d load
+d image inspect "$IMAGE:$TAG" >/dev/null </dev/null
 
-# 기존 컨테이너 중지, 신규 컨테이너 실행, 추론 테스트
-if sudo -n docker stop "$OLD_ID" &&
-   sudo -n docker run -d \
-       --name vision14-ai \
-       --restart unless-stopped \
-       --env-file ai.env \
-       -e KIMCHI_MODEL_PATH=/models/kimchi_yolo_v4_1s.pt \
-       -v "$HOME/vision14/models:/models:ro" \
-       --log-opt max-size=5m \
-       --log-opt max-file=2 \
-       -p 127.0.0.1:8001:8001 \
-       "ai-lab-ai:$TAG" &&
-   python3 probe.py 8001
+echo "[3/3] 컨테이너 교체와 검사"
+if exists "$NAME"; then
+  d stop "$NAME" >/dev/null </dev/null
+  d rename "$NAME" "$PREV" </dev/null
+fi
+
+# 서버에 모델 파일이 있을 때만 연결하고 yolo 모드로 검사한다.
+MODE=dummy
+MOUNT=()
+if [[ -s "$MODEL_DIR/$MODEL_FILE" ]]; then
+  MODE=yolo
+  MOUNT=(-v "$MODEL_DIR:/models:ro")
+fi
+echo "검사 모드: $MODE"
+
+if d run -d --name "$NAME" --restart unless-stopped \
+     --env-file ai.env ${MOUNT[@]+"${MOUNT[@]}"} \
+     --log-opt max-size=5m --log-opt max-file=2 \
+     -p 127.0.0.1:8001:8001 "$IMAGE:$TAG" </dev/null &&
+   python3 probe.py 8001 --mode "$MODE" </dev/null
 then
-    # 성공한 배포 버전 기록
-    echo "$TAG" > "$HOME/vision14/current"
-
-    # 등록이 완료된 압축 파일 정리 (디스크가 6.7GB뿐이라 반드시 지운다)
-    rm -f image.tar.gz
-
-    echo "배포 성공: $TAG"
-else
-    # 신규 배포 실패 시 FastAPI 로그 확인
-    echo "배포 실패: 이전 컨테이너 복구"
-
-    sudo -n docker logs --tail 30 vision14-ai || true
-
-    # 실패한 신규 컨테이너 제거
-    sudo -n docker rm -f vision14-ai || true
-
-    # 기존 컨테이너 복구
-    sudo -n docker rename "$OLD_ID" vision14-ai
-    sudo -n docker start "$OLD_ID"
-
-    # GitHub Actions에 배포 실패 전달
-    exit 1
+  echo "$TAG" > "$BASE/current"
+  echo "배포 성공: $TAG"
+  exit 0
 fi
+
+echo "배포 실패: 새 컨테이너 로그"
+d logs --tail 30 "$NAME" </dev/null || true
+if exists "$NAME"; then remove_with_image "$NAME"; fi
+if exists "$PREV"; then
+  d rename "$PREV" "$NAME" </dev/null
+  d start "$NAME" >/dev/null </dev/null
+  echo "이전 버전으로 복구했습니다."
+fi
+exit 1

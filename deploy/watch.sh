@@ -1,81 +1,58 @@
 #!/usr/bin/env bash
-# 내 PC에서 실행된다. GitHub Actions의 CI 성공을 감시하다가 자동으로 EC2에 배포한다.
-
-# 오류 발생 시 실행 중단
+# [내 PC에서 실행] CI 성공을 30초마다 확인하고, 새 버전이 나오면 EC2에 배포한다.
+# 사용법: bash deploy/watch.sh [브랜치]   기본값 feature/PM. 종료는 Ctrl+C
 set -euo pipefail
-
-# 프로젝트 최상위 폴더로 이동
 cd "$(dirname "$0")/.."
 
-# 감시할 브랜치 (팀 공용 브랜치로 옮기면 main으로 바꾼다)
-BRANCH="${BRANCH:-feature/train}"
-
-# 현재 GitHub 저장소 정보 가져오기
+BRANCH="${1:-feature/PM}"
+INTERVAL="${INTERVAL:-30}"
 REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 
-# 가장 최근 CI 실행 정보를 조회하는 함수
 latest_ci() {
-    gh api "repos/$REPO/actions/workflows/ai-ci.yml/runs?branch=$BRANCH&event=push&per_page=1" \
-        --jq '.workflow_runs[0] | [.id, .run_attempt, .head_sha, .status, (.conclusion // "-")] | @tsv'
+  gh api -X GET "repos/$REPO/actions/workflows/ai-ci.yml/runs" \
+    -f branch="$BRANCH" -f event=push -F per_page=1 \
+    --jq '.workflow_runs[0] // empty | [.id, .run_attempt, .head_sha, .status, (.conclusion // "-")] | @tsv'
 }
 
-# 기존 CI 실행 기록을 저장하여 중복 배포 방지
-read -r ID ATTEMPT SHA STATUS CONCLUSION <<< "$(latest_ci)"
-SEEN="$ID-$ATTEMPT"
+# 이미 끝난 실행은 다시 배포하지 않는다. 진행 중인 실행은 끝나면 배포한다.
+SEEN=""
+FIRST=$(latest_ci)
+read -r ID ATTEMPT SHA STATUS CONCLUSION <<< "$FIRST" || true
+if [[ "${STATUS:-}" == completed ]]; then SEEN="$ID-$ATTEMPT"; fi
 
-echo "=============================="
-echo "CI/CD 자동 배포 감시 시작"
-echo "저장소: $REPO"
-echo "브랜치: $BRANCH"
-echo "다음 Push부터 자동 배포합니다."
-echo "종료하려면 Ctrl+C"
-echo "=============================="
+echo "자동 배포 감시 시작: $REPO ($BRANCH)"
+echo "다음 push부터 배포합니다. 종료하려면 Ctrl+C"
 
-# 30초마다 GitHub Actions 실행 결과 확인
-while sleep 30; do
+while sleep "$INTERVAL"; do
+  # 인터넷이 잠깐 끊겨도 감시를 멈추지 않는다.
+  LINE=$(latest_ci) || { echo "GitHub 조회 실패. 다시 시도합니다."; continue; }
+  [[ -n "$LINE" ]] || continue
+  read -r ID ATTEMPT SHA STATUS CONCLUSION <<< "$LINE"
+  [[ "$STATUS" == completed && "$ID-$ATTEMPT" != "$SEEN" ]] || continue
+  SEEN="$ID-$ATTEMPT"
 
-    read -r ID ATTEMPT SHA STATUS CONCLUSION <<< "$(latest_ci)"
+  if [[ "$CONCLUSION" != success ]]; then
+    echo "$(date +%T) CI 결과가 $CONCLUSION 이라 배포하지 않습니다."
+    continue
+  fi
 
-    # CI 실행이 끝나지 않았으면 대기
-    [[ "$STATUS" == "completed" ]] || continue
-
-    # 이미 확인한 실행이면 건너뛰기
-    [[ "$ID-$ATTEMPT" != "$SEEN" ]] || continue
-
-    SEEN="$ID-$ATTEMPT"
-
-    # CI가 실패하면 배포하지 않음
-    if [[ "$CONCLUSION" != "success" ]]; then
-        echo "CI 실패: 자동 배포 중단"
-        continue
+  TAG="$SHA-$ID-$ATTEMPT"
+  D="$HOME/vision14-releases/$TAG"
+  echo "$(date +%T) CI 성공: $TAG"
+  if [[ ! -s "$D/image.tar.gz" ]]; then
+    echo "Artifact 내려받는 중"
+    rm -rf "$D.part"
+    if ! gh run download "$ID" --repo "$REPO" --name "ai-$TAG" --dir "$D.part"; then
+      echo "내려받기 실패. 직접 배포하세요."
+      continue
     fi
+    rm -rf "$D"
+    mv "$D.part" "$D"
+  fi
 
-    # 최신 커밋인지 확인
-    LATEST_SHA=$(gh api "repos/$REPO/commits/$BRANCH" --jq .sha)
-
-    if [[ "$SHA" != "$LATEST_SHA" ]]; then
-        echo "이전 버전 배포 생략"
-        continue
-    fi
-
-    # CI에서 생성한 Docker 이미지 태그 구성
-    TAG="$SHA-$ID-$ATTEMPT"
-
-    # Artifact 다운로드 폴더 생성
-    D="$HOME/vision14-releases/$TAG"
-    mkdir -p "$D"
-
-    echo "CI 성공: $TAG"
-    echo "Artifact 다운로드 시작"
-
-    # CI에서 검증한 Docker 이미지 다운로드
-    gh run download "$ID" \
-        --repo "$REPO" \
-        --name "ai-$TAG" \
-        --dir "$D"
-
-    # 기존 배포 스크립트를 실행하여 EC2에 자동 배포
-    bash deploy/send.sh "$TAG"
-
-    echo "CD 자동 배포 완료: $TAG"
+  if bash deploy/send.sh "$TAG"; then
+    echo "$(date +%T) CD 자동 배포 완료: $TAG"
+  else
+    echo "$(date +%T) CD 실패: $TAG (감시는 계속합니다)"
+  fi
 done
