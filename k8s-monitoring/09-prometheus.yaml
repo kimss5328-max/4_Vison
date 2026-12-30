@@ -91,6 +91,14 @@ data:
             replacement: ${1}:8001
           - source_labels: [__meta_kubernetes_pod_name]
             target_label: pod
+
+      # --- 엣지 장비 FastAPI (16회차, 102번) ---
+      # 대상 IP는 prometheus-edge-targets ConfigMap에 둔다 (저장소에 IP를 넣지 않는다).
+      #   k create configmap prometheus-edge-targets --from-file=monitoring/targets/edge-ai.yml
+      - job_name: fastapi-edge
+        metrics_path: /metrics
+        file_sd_configs:
+          - files: ["/etc/prometheus/targets/*.yml"]
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -98,6 +106,8 @@ metadata: { name: prometheus, namespace: kimchi }
 spec:
   replicas: 1
   selector: { matchLabels: { app: prometheus } }
+  # (12/30, 102번) 데이터 PVC가 ReadWriteOnce라 Pod 두 개가 겹치면 잠금 충돌로 멈춘다
+  strategy: { type: Recreate }
   template:
     metadata: { labels: { app: prometheus } }
     spec:
@@ -114,6 +124,8 @@ spec:
           volumeMounts:
             - { name: config, mountPath: /etc/prometheus }
             - { name: data,   mountPath: /prometheus }
+            # (12/30, 102번) 엣지 장비 수집 대상
+            - { name: edge-targets, mountPath: /etc/prometheus/targets, readOnly: true }
           readinessProbe:
             httpGet: { path: /-/ready, port: 9090 }
             periodSeconds: 10
@@ -123,6 +135,9 @@ spec:
       volumes:
         - name: config
           configMap: { name: prometheus-config }
+        # (12/30, 102번) ConfigMap이 없는 팀원은 대상 0개로 지나간다
+        - name: edge-targets
+          configMap: { name: prometheus-edge-targets, optional: true }
         - name: data
           persistentVolumeClaim: { claimName: kimchi-prometheus }
 ---

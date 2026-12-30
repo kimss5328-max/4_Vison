@@ -37,3 +37,12 @@ lake/
 runs/
 *.log
 scripts/results/
+
+# Docker 이미지 tar (CI/CD, 14회차)
+*.tar
+
+# Docker 이미지 tar (CI/CD, 14회차)
+*.tar
+
+# 엣지 장비 수집 대상 — IP가 사람마다 다르고 공개 금지 (12/30, 101번)
+monitoring/targets/edge-ai.yml
