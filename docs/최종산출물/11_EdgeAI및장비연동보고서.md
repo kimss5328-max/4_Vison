@@ -285,7 +285,10 @@ Prometheus `fastapi-edge` job과 Grafana P6b "엣지 AI 서버 상태" 패널, A
 
 | 번호 | 증명 자료 (목록 기준) | 위치 |
 | --- | --- | --- |
-| 01 | 실제 하드웨어 구성 사진 | 🟨 `img/11_hw_01_setup.jpg` (김도은 사진 대표 사용, 받으면 넣음) |
+| 01 | 실제 하드웨어 구성 사진 | ✅ 아래 그림 (김도은 자리 장비 사진 대표 사용. 벨트 위 인쇄 샘플·화면 속 배추 이미지·사람 얼굴은 가림) |
+
+![실제 하드웨어 구성: 컨베이어 장비 위 산업용 카메라, 뒤로 검사 화면·Pi 신호등 화면](img/11_hw_01_setup.jpg)
+
 | 02 | 장비 연결 및 데이터 전달 구성도 | 1-2 연결 구조 그림 |
 | 03 | Jetson AI 추론 결과 | `img/16_jetson_01~05`, 2-3 |
 | 04 | Raspberry Pi 장비 제어 결과 | `img/16_camera_03_ok_screen_pi.png`, `img/16_camera_04_ng_screen_pi.png`, `img/16_camera_08_ai_down_pi.png`, `img/16_camera_09_shoot_fail.png` |
