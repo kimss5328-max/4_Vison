@@ -228,6 +228,12 @@ CELERY_TIMEZONE = TIME_ZONE
 # AI 서버 앞에 줄이 생겨 FAILED가 날 수 있다. 2로 두면 나머지는 Redis 큐에서 기다린다
 # (시간 제한 없음, 10분이 넘으면 fail_stale이 정리). 호스트·Docker 모두 적용, .env로 변경.
 CELERY_WORKER_CONCURRENCY = int(os.getenv("CELERY_WORKER_CONCURRENCY", "2"))
+# (12/31) 16-4 Lakehouse 자동 갱신: Celery Beat가 LAKEHOUSE_REFRESH_SEC초마다 Bronze → Silver → Gold를 다시 만든다.
+# Beat는 worker에 -B로 함께 띄운다 (worker 1개일 때만. 늘리면 Beat Deployment를 따로 둔다). 0이면 끈다.
+LAKEHOUSE_REFRESH_SEC = int(os.getenv("LAKEHOUSE_REFRESH_SEC", "60"))
+CELERY_BEAT_SCHEDULE = {
+    "refresh-lakehouse": {"task": "kimchi.refresh_lakehouse", "schedule": float(LAKEHOUSE_REFRESH_SEC)},
+} if LAKEHOUSE_REFRESH_SEC > 0 else {}
 
 LOGGING = {
     "version": 1,

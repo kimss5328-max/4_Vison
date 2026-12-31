@@ -51,6 +51,7 @@ from .models import (
     User,
 )
 from .mart import defect_summary, inspection_summary
+from .lakehouse import gold_period, latest_snapshot, read_gold   # (12/31) 16-4 통계를 Gold에서
 from .tasks import run_inspection                # 비동기 검사 (12/16 10회차)
 from .logs import log_event                      # 파이프라인 로그 (12/16)
 from .metrics import INSPECT, count              # Prometheus 지표 M01·M02 (12/21)
@@ -399,8 +400,9 @@ def dashboard(request):
 
 # =============================================================================
 # 9. dashboard_stats — 관리자 통계
-#    지금은 운영 DB에서 바로 집계한다. 응답 키는 05 문서 5-5 Mart 컬럼명과 같다.
-#    집계 함수는 kimchi/mart.py에 있다 (build_mart 명령과 같은 함수 → 화면 숫자 = Mart 숫자).
+#    (12/31) 16-4: 대시보드 기간(오늘까지 30일)과 같은 Gold(Mart)가 있으면 Gold 파일을 읽는다 (source "gold").
+#    Gold가 없거나 기간이 다르거나 검증 실패면 예전처럼 운영 DB에서 바로 집계한다 (source "db").
+#    응답 키는 05 문서 5-5 Mart 컬럼명과 같다. 두 경로 숫자가 같은지는 Mart 검증 V8·V9가 본다.
 # =============================================================================
 def _parse_period(params):
     """?start=&end= (YYYY-MM-DD). 없으면 오늘(KST)까지 최근 7일"""
@@ -431,16 +433,32 @@ def dashboard_stats(request):
     start, end = _parse_period(request.query_params)
     today = timezone.localdate()
 
-    daily = inspection_summary(start, end)
+    # (12/31) Gold 먼저: 기간이 Gold와 같고, 검증을 통과했고, 파일을 읽을 수 있으면
+    gold, gold_info = None, None
+    if (start, end) == gold_period(today) and request.query_params.get("source") != "db":
+        snap = latest_snapshot(start, end)
+        if snap and snap.summary.get("passed"):
+            gold = read_gold(snap)
+            if gold:
+                gold_info = {"snapshot_id": snap.id,
+                             "generated_at": timezone.localtime(snap.generated_at).isoformat(timespec="seconds"),
+                             "source_count": snap.source_count}
+    if gold:
+        daily, defects = gold
+    else:
+        daily, defects = inspection_summary(start, end), defect_summary(start, end)
+
     # 오늘이 기간 안에 있으면 daily에서 꺼내 쓴다 (같은 날을 두 번 집계하지 않는다)
     today_row = next((row for row in daily if row["date"] == today.isoformat()), None)
     if today_row is None:
         today_row = inspection_summary(today, today)[0]
 
     return Response({
+        "source": "gold" if gold else "db",                           # (12/31) 어디서 읽었나
+        "gold": gold_info,                                            # (12/31) Gold 갱신 시각 등, db면 null
         "today": today_row,                                           # A-4
         "daily": daily,                                               # A-5
-        "defects": defect_summary(start, end),                        # A-6
+        "defects": defects,                                           # A-6
         "ops": {                                                       # A-7
             "models": AIModelSerializer(AIModel.objects.order_by("id"), many=True).data,
             # "devices": DeviceSerializer(Device.objects.order_by("id"), many=True).data,  [12/10 Device 삭제]

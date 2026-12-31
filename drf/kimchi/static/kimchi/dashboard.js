@@ -4,6 +4,8 @@
 const userBtn = document.getElementById("user_btn");          // A-3
 const logoutBtn = document.getElementById("logout");          // A-8
 const statsMsg = document.getElementById("stats_msg");
+const goldInfo = document.getElementById("gold_info");        // (12/31) 16-4 Gold 갱신 시각
+const REFRESH_MS = 30000;                                     // (12/31) 30초마다 통계 다시 불러오기
 const todayTitle = document.getElementById("today_title");    // A-4
 const todaySummary = document.getElementById("today_summary");
 const opsStatus = document.getElementById("ops_status");      // A-7
@@ -89,6 +91,7 @@ async function loadStats() {
   }
 
   statsMsg.textContent = "";                                  // 성공이면 안내 문구 지우기
+  showGoldInfo(data);                                         // (12/31)
   lastStats = data;
   try {
     drawAll();
@@ -98,6 +101,16 @@ async function loadStats() {
   }
 }
 
+
+// (12/31) 16-4: 통계를 어디서 읽었는지와 Gold 갱신 시각 (예: "Gold 기준 · 12:41:03 갱신")
+function showGoldInfo(data) {
+  if (data.source === "gold" && data.gold) {
+    const t = data.gold.generated_at.slice(11, 19);
+    goldInfo.textContent = `Gold 기준 · ${t} 갱신 · 결과 ${data.gold.source_count}건`;
+  } else {
+    goldInfo.textContent = "운영 DB 기준 (Gold 준비 전)";
+  }
+}
 
 function drawAll() {
   const data = lastStats;
@@ -321,3 +334,4 @@ function showDefectChart(dates, rows) {
 // ---------- 시작 ----------
 window.addEventListener("resize", () => { if (lastStats) drawAll(); });   // 창 크기 바뀌면 다시 그림
 loadStats();
+setInterval(() => { if (!document.hidden) loadStats(); }, REFRESH_MS);   // (12/31) 16-4 자동 갱신 (탭이 보일 때만)

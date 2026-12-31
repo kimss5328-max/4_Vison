@@ -645,3 +645,79 @@ class RecentJobsTest(TestCase):
         """Pi 토큰으로는 다른 API를 쓸 수 없다"""
         res = self.client.get(URL, HTTP_AUTHORIZATION="Bearer pi-test-token")
         self.assertEqual(res.status_code, 401)
+
+
+# =============================================================================
+# (12/31) 16-4 Lakehouse 자동 갱신 — 검사 1건 → Bronze → Silver → Gold → 대시보드 통계 +1
+# =============================================================================
+@override_settings(MEDIA_ROOT=MEDIA)
+class LakehouseRefreshTest(TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.user = User.objects.create_user(username="gold1", password="pw-test-1234")
+        self.model = AIModel.objects.get(status="ACTIVE")
+        self.n = 0
+        for decision in ["OK", "NG"]:
+            self.add_result(decision)
+
+    def add_result(self, decision):
+        """오늘 검사 결과 1건 (카메라 검사 1건과 같은 모양)"""
+        i = self.n
+        self.n += 1
+        image = UploadedImage.objects.create(user=self.user, folder_name="camera",
+                                             original_name=f"cam{i}.jpg", file_path="x.jpg")
+        job = InspectionJob.objects.create(user=self.user, image=image, request_id=f"gold-{i}",
+                                           status="SUCCESS",
+                                           durations_ms={"ai_http": 900, "inference": 700.0, "total": 920})
+        event = InferenceEvent.objects.create(job=job, ai_model=self.model, decision=decision,
+                                              threshold=0.5, event_id=f"gold-e{i}", recorded_at=timezone.now())
+        if decision == "NG":
+            DetectionResult.objects.create(inference_event=event, class_id=0, label="나뭇잎·종이류",
+                                           confidence=0.9, box=[1, 2, 3, 4], is_valid=True)
+        return job
+
+    def refresh(self):
+        from kimchi.lakehouse import refresh_lakehouse
+        return refresh_lakehouse(bronze_root=self.root / "bronze", silver_root=self.root / "silver",
+                                 mart_root=self.root / "mart")
+
+    def test_refresh_then_skip_then_plus_one(self):
+        first = self.refresh()
+        self.assertFalse(first["skipped"])
+        self.assertTrue(first["passed"])
+        self.assertEqual((first["today_bronze_rows"], first["today_silver_rows"], first["gold_total"]), (2, 2, 2))
+
+        self.assertTrue(self.refresh()["skipped"])          # 새 결과가 없으면 Gold를 다시 만들지 않는다
+
+        self.add_result("NG")                               # 카메라 검사 1건 더
+        third = self.refresh()
+        self.assertFalse(third["skipped"])
+        self.assertEqual(third["gold_total"], 3)            # Gold 검사량 +1
+
+    def test_dashboard_stats_reads_gold(self):
+        from datetime import timedelta
+        from kimchi.models import MartSnapshot
+        director = User.objects.create_superuser(username="boss1", password="pw-test-1234")
+        client = APIClient()
+        client.force_authenticate(director)
+        today = timezone.localdate()
+        url = f"/dashboard/stats/?start={today - timedelta(days=29)}&end={today}"
+
+        body = client.get(url).json()
+        self.assertEqual(body["source"], "db")              # Gold가 없으면 운영 DB
+        self.assertIsNone(body["gold"])
+
+        result = self.refresh()
+        snap = MartSnapshot.objects.get(id=result["snapshot_id"])
+        snap.output_dir = str(self.root / "mart" / Path(snap.output_dir).name)   # 테스트 폴더의 Gold
+        snap.save(update_fields=["output_dir"])
+        body = client.get(url).json()
+        self.assertEqual(body["source"], "gold")
+        self.assertEqual(body["gold"]["snapshot_id"], snap.id)
+        self.assertEqual(body["today"]["total_count"], 2)
+        self.assertEqual(body["today"]["ng_count"], 1)
+        self.assertEqual(sum(r["detect_count"] for r in body["defects"]), 1)
+
+        body = client.get(url + "&source=db").json()        # 운영 DB로 강제하면 숫자가 같다 (V8)
+        self.assertEqual(body["source"], "db")
+        self.assertEqual(body["today"]["total_count"], 2)

@@ -23,7 +23,8 @@ spec:
         - name: worker
           image: kimchi-drf:k8s-monitoring
           imagePullPolicy: IfNotPresent
-          command: ["celery","-A","config","worker","-l","info"]
+          # (12/31) 16-4: -B = Celery Beat를 같이 띄워 1분마다 Lakehouse 갱신 (worker 1개일 때만)
+          command: ["celery","-A","config","worker","-B","-s","/tmp/celerybeat-schedule","-l","info"]
           ports: [{ containerPort: 9101, name: metrics }]
           envFrom:
             - secretRef:    { name: kimchi-secret }

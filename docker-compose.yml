@@ -118,7 +118,7 @@ services:
     pull_policy: never
     container_name: kimchi_worker
     restart: unless-stopped
-    command: celery -A config worker -l info
+    command: celery -A config worker -B -s /tmp/celerybeat-schedule -l info   # (12/31) 16-4 -B: Lakehouse 주기 갱신
     env_file: .env
     environment:
       POSTGRES_HOST: db

@@ -127,3 +127,22 @@ def run_inspection(self, job_id):
         if code == "UNKNOWN":
             # 오류 코드가 없는 예상 밖 오류만 원인 추적용 traceback을 남긴다 (12/16)
             logger.exception("job_id=%s 예상하지 못한 오류 stage=%s", job_id, stage)
+
+# =============================================================================
+# (12/31) 16-4 Lakehouse 자동 갱신 — Celery Beat가 주기적으로 부른다 (settings.CELERY_BEAT_SCHEDULE)
+#   DB → Bronze(JSONL) → Silver(Parquet) → Gold(Mart). 새 결과가 없으면 건너뛴다 (lakehouse.py)
+#   검사가 아니라서 job_id는 "-"로 남긴다. 실패해도 검사(run_inspection)에는 영향이 없다.
+# =============================================================================
+@shared_task(name="kimchi.refresh_lakehouse")
+def refresh_lakehouse_task():
+    from .lakehouse import refresh_lakehouse   # (12/31) 검사 작업을 불러올 때 pandas를 먼저 읽지 않게
+    started = perf_counter()
+    try:
+        result = refresh_lakehouse()
+    except Exception as e:
+        log_event("worker", "lakehouse_failed", "-", level=logging.ERROR,
+                  error=str(e)[:200], total_ms=elapsed_ms(started))   # (12/31)
+        logger.exception("Lakehouse 갱신 실패")
+        return
+    event = "lakehouse_skipped" if result["skipped"] else "lakehouse_refreshed"
+    log_event("worker", event, "-", total_ms=elapsed_ms(started), **{k: v for k, v in result.items() if k != "skipped"})   # (12/31)

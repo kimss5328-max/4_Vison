@@ -54,6 +54,7 @@ input {
 .login-inline { display: flex; align-items: center; gap: 8px; }
 #user_info { color: #a1a1aa; font-size: 14px; }
 #auth_msg, #stats_msg { color: #fb7185; font-size: 12px; }
+#gold_info { color: #9ca3af; font-size: 12px; margin-right: 10px; }   /* (12/31) 16-4 Gold 갱신 시각 */
 #user_id { width: 130px; }
 /* U-6 보기 버튼을 비밀번호 칸 안 오른쪽에 */
 .pw-wrap { position: relative; display: inline-block; }
