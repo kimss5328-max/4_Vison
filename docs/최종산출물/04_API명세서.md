@@ -1,6 +1,6 @@
 # 04. API 명세서
 
-김치 이물 검사 · 4조 · **최종 산출물** · 기준일 2026-12-15 · 기준 코드 `feature/drf-setup` a2eb236
+김치 이물 검사 · 4조 · **최종 산출물** · 기준일 2026-12-30 · 기준 코드 `feature/edge16-pi-api` 00a29a0 (12/15 a2eb236 이후 10회차·16회차 반영)
 
 화면 기능에서 엔드포인트를 세고, 요청·응답 JSON과 상태 코드, 화면 → JS → API 연결을 정한다.
 
@@ -44,6 +44,9 @@
 | 2026-12-15 | 08 API 명세서 | v0.9 | **12/15 최종 점검 뒤 코드(a2eb236) 반영**: 첫 주소 `/` → `/inspector/`(API-01), 업로드 사진 선택·`folder_name` `upload` 고정·서버 중복 확인 `skipped`·`skipped_names`·전부 건너뛰면 200(1절·2절·요약·API-02·6-1·6-2), `class_all.below_threshold`와 판정별 문구(API-04), 409와 저장된 결과 순서(API-04 4번), 예전 refresh 재사용(API-13), 6-2 `img_search`·`img_prev`·`img_next`·`ai_btn`·`class_list`, 6-3 A-7 ACTIVE만·막대 툴팁, AI-01 같은 클래스 포함 박스 정리(김도은 v0.5.2 내용 옮김), 코드 확인 표 A-1·A-2·`.env.example`·README ✅. 12/15 오전 v0.5 바탕으로 덮어써진 파일(4c475f1·1b5a00f)을 v0.8로 되돌린 뒤 합침 — 두 커밋의 내용(`mode`·`KIMCHI_MODEL_PATH`·`CONTAIN_RATIO`)은 v0.8에 있거나 이번에 옮김 | — | 권지현 (API 대조: 52개 요청) |
 | 2026-12-16 | 08 API 명세서 | v0.9.1 | API-04 CPU 5초 항목 해소(#13), 더미 결과 저장 재현 근거, 7절 Django 대기 시간(health 2초), 오류 표에 원래 code가 붙는 메시지(400 NOT_IMAGE·FILE_REQUIRED, 422)·health 504 행, 체크리스트 #14 갱신 | 12/15 `4c475f1`이 실수로 예전 v0.5를 올려 김주한 수정 일부가 빠짐 → 다시 반영 | 김주한 |
 | 2026-12-17 | 08 API 명세서 | v0.10 | **10회차 비동기 반영** (코드 `feature/drf-setup` 0b00cf3·4a937e4): API-04 `inspect`를 202 접수로(처리 순서·응답·요약), API-14 `inspect_status` 상태 조회·API-15 Django `/health/` 추가(엔드포인트 15개·path 14개), 공통 오류에 503 `QUEUE_UNAVAILABLE`·404 `JOB_NOT_FOUND`, 상태 조회 실패 본문 `INSPECT_FAILED`·`RESULT_MISSING`, AI-01 `X-Job-Id` 헤더, 7절 동시 처리(worker 2개·AI lock)와 CPU 실행, 6-2 `job_state`·`recheck_btn`·`waitForResult()` | 12/16 비동기 전환·12/17 로그 연결(김주한 인수인계 4절) | 권지현 (김주한 대신) |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-30 | 04 API 명세서 | 16회차 | AI 서버를 Jetson으로 옮김(API 모양 그대로, Worker 주소만 변경). 카메라 사진은 API-02 재사용(`folder_name` `camera`). Pi용 API-16 `recent_jobs` 최근 검사 결과 추가(이동윤 구현). 장치 API CAM-01·CAM-02(Windows 촬영 서버, Django 밖) 추가. 6-2에 `camera_btn`·`camera_msg` 추가 | 16-01 Jetson 배포, 16-02 Pi 신호등, 16-03 카메라 연동 | 정리: 권지현 / 자료: 이동윤(API-16), 권지현(CAM-01·02, 화면 연결) |
+| 2026-12-31 | 04 API 명세서 | 16-4 | [API-09] Gold 우선 읽기, 응답 `source`·`gold` 추가, `?source=db` | 교안 16-4 대시보드 연동 | 정리: 권지현 / 자료: 권지현 |
 
 ---
 
@@ -101,6 +104,14 @@
 | 예전 모델 | ✅ 12/10 — `kimchi_yolo_v1`은 지우지 않고 **INACTIVE** (migration 0011). ACTIVE는 서비스 모델 하나만 |
 | 이미지 목록 페이지 | ✅ 12/10 API (`?page=`, 20장씩, 이동윤) / 12/14 화면 U-5 이전·다음 (권지현) |
 | 오류 메시지 언어 | ✅ 12/10 `LANGUAGE_CODE = 'ko-kr'` — 입력 검수 오류가 한국어로 나옴 |
+
+### 16회차 결정 (12/30)
+
+| 결정 | 내용 | 이유 |
+| --- | --- | --- |
+| AI 서버 위치 (12/30) | Jetson의 FastAPI(`team-edge-ai:onnx`, ONNX Runtime CPU). Worker의 `AI_SERVICE_URL`만 `http://<JETSON_IP>:8001`로 바꿈. AI-01·AI-02 요청·응답 형식은 그대로 | PC와 Jetson 검출 결과가 같음(이물 6개·정상 0개), Jetson 추론 평균 699ms로 대기 시간 5초 안 |
+| 카메라 사진 입력 (12/30) | 새 Django API를 만들지 않고 **API-02 업로드를 재사용**한다. 검사 화면 버튼이 Windows 촬영 서버(CAM-02)에서 사진을 받아 API-02 → API-04로 보낸다 | DB·Worker를 고치지 않아도 된다. 교안 16-03 3-4의 "기존 프로젝트의 이미지 저장소 재사용" |
+| Pi 조회 (12/30) | Pi는 API-16을 1초마다 읽기만 한다. 로그인 대신 조회 전용 토큰 `PI_READ_TOKEN` | Pi는 세션 로그인을 할 수 없다. DB는 바꾸지 않는다 |
 
 ---
 
@@ -161,7 +172,7 @@
 
 ## 2. 함수 · 엔드포인트 · path 목록
 
-**규칙: 함수 1개 = 엔드포인트 1개 = urls.py path 1개.** 엔드포인트 15개 = kimchi 11개 + accounts 2개 + ai_gateway 2개 (12/16 API-14 `inspect_status`, 12/17 API-15 `health` 추가).
+**규칙: 함수 1개 = 엔드포인트 1개 = urls.py path 1개.** 엔드포인트 16개 = kimchi 12개 + accounts 2개 + ai_gateway 2개 (12/16 API-14 `inspect_status`, 12/17 API-15 `health`, 12/30 API-16 `recent_jobs` 추가). Windows 촬영 서버 CAM-01·CAM-02는 Django 밖이라 세지 않는다 (7-1절).
 
 > `한글 설명` 열은 AI가 쓴 비교용 초안이다. 수업 규칙(생성형 AI 사용 X)에 따라 팀원이 직접 다시 쓰고, 빠진 처리가 없는지만 이 초안과 비교한다.
 
@@ -182,6 +193,7 @@
 | API-11 | — | ✅ | `predict` | 이미지 1장을 AI 서버로 보내 결과를 그대로 돌려준다 (DB 저장 없음, Postman 확인용) | `/api/ai/predict/` | POST | **로그인** | — |
 | API-12 | F-002 (API·장치용) | ✅ | `token` | 아이디·비밀번호가 맞으면 JWT(access·refresh)와 아이디·권한을 돌려준다 | `/api/accounts/token/` | POST | 누구나 | REQ-AUTH-02 |
 | API-13 | F-002 (API·장치용) | ✅ | `token_refresh` | refresh로 새 access·refresh를 돌려준다 | `/api/accounts/token/refresh/` | POST | 누구나 (refresh 필요) | REQ-AUTH-02 |
+| API-16 | — (장치용) | ✅ 12/30 | `recent_jobs` | Raspberry Pi 신호등이 읽는 최근 검사 결과. 최신 10건, `id`·`status`·`decision`만 (이동윤 434d94b) | `/api/jobs/` | GET | 조회 전용 토큰 (`PI_READ_TOKEN`) | REQ-INS (신호등) |
 
 - ✅ 구현됨 (`feature/drf-setup`). API-12·13은 12/8 구현(`accounts` 앱, 061a9e7)
 - ✅ API-10·11의 로그인 권한(`IsAuthenticated`)은 코드(`ai_gateway/views.py` `AIHealthView`·`AIPredictView`)에 반영됐다 (12/10 확인, `feature/drf-setup` df0ea9b).
@@ -301,6 +313,10 @@ path("inspector/images/", ImageView.as_view()),
 | API-11 | `predict` | form-data `file` | 200 | 400, 401, 502·503·504 |
 | API-12 | `token` | JSON `username`, `password` | 200 | 400, 401 `LOGIN_FAILED` |
 | API-13 | `token_refresh` | JSON `refresh` | 200 | 401 `LOGIN_REQUIRED` |
+| --- | --- | --- | --- | --- |
+| API-16 | `recent_jobs` (Pi 최근 검사 결과) | GET, 헤더 `Authorization: Bearer <조회 전용 토큰>` | 200 최신순 배열 `[{id, status, decision}]` | 401 (토큰 없음·틀림) |
+| CAM-01 | `GET /health` (Windows 촬영 서버) | 없음 | 200 `{"status": "ok", "input": "auto"}` | 연결 안 됨 (서버 꺼짐) |
+| CAM-02 | `POST /shoot` (Windows 촬영 서버) | 없음 | 200 `image/jpeg` + 헤더 `X-Sent-File`·`X-Shot-Id` | 500 `{"error": "촬영 실패: …"}` |
 
 ### 공통 오류 응답
 
@@ -373,6 +389,9 @@ images: [kimchi_001.jpg, kimchi_002.jpg, ...]
 ```
 
 화면 (12/9, 12/14·12/15 수정): 사진 선택(`accept="image/*" multiple`)은 브라우저가 폴더 이름을 알려 주지 않아 `folder_name`은 **`upload`로 고정**한다 (12/15). 보내기 전에 `GET /inspector/images/`로 **내 전체 목록**을 받아 같은 파일명은 빼고 보낸다 (12/15: 폴더와 상관없이 파일명만 비교 — 예전에 다른 폴더 이름으로 올린 사진도 걸러짐). 서버도 한 번 더 확인한다(위). 화면 문구의 건너뛴 장수 = 화면에서 뺀 것 + 서버 `skipped`. 저장 후 목록의 **마지막 페이지**(API-03 `?page=`)를 불러와 마지막 이미지를 `main_img`에 표시한다 (12/14).
+
+- ✅ 12/30 카메라 사진도 이 API로 저장한다. 화면 `camera_btn`이 보내며 `folder_name`은 **`camera`**(업로드 버튼은 `upload`). 파일 이름은 `촬영시각_촬영ID앞8자리.jpg`(예: `20261230_152833_4f01c03b.jpg`)라 같은 이름으로 건너뛰는 일이 없다. 사진은 1920×1920 안으로 줄이고 2MB 이하 JPG로 보낸다(`win_camera.py` `prepare()`).
+- 서버 코드는 바꾸지 않았다. 요청·응답 형식은 위와 같다.
 
 ### API-03. `image_list` — 이미지 목록 (`img_list`)
 
@@ -493,6 +512,40 @@ images: [kimchi_001.jpg, kimchi_002.jpg, ...]
 - 화면은 60번(약 60초) 조회해도 끝나지 않으면 "결과 다시 확인" 버튼(`recheck_btn`)을 보여 준다. 401·403·404는 바로 멈추고, 연결 오류는 3번 연속이면 멈춘다 (6-2).
 - [확인 필요] SUCCESS 응답에 `durations_ms`가 없다. 넣으면 실험 스크립트(`scripts/load_test.py`)가 건별 7구간을 바로 기록할 수 있다.
 
+### API-16. `recent_jobs` — Pi 최근 검사 결과 (12/30)
+
+Pi 신호등(16-02)이 약 1초마다 읽는다. 교안 신호등 프로그램은 **최신순 배열이고 `id`·`status`·`decision`이 있으면 코드를 고치지 않고 쓴다**(16-02 STEP 6). 이동윤이 이 형식으로 구현했다 (12/30 `434d94b`, 테스트 `RecentJobsTest`).
+
+| 항목 | 값 | 비고 |
+| --- | --- | --- |
+| 주소 | `GET /api/jobs/` | 교안 기본 주소와 같아 Pi `JOBS_URL`을 바꾸지 않는다 |
+| 인증 | `Authorization: Bearer <PI_READ_TOKEN>` | 서버에 토큰이 없으면 모두 401 `INVALID_PI_TOKEN`. 이 토큰으로 다른 API는 못 쓴다. POST는 405. 토큰은 `.env`·K8s Secret에만 |
+| 개수 | 최근 10건, DB 조회 1번 | Pi는 첫 번째 한 건만 쓴다 |
+| `id` | `InspectionJob.id` (UUID 문자열) | 화면·Worker·Jetson·DB와 같은 검사 ID |
+| `status` | `PENDING` · `RUNNING` · `SUCCESS` · `FAILED` | DB 값 그대로. 교안 신호등은 `FAILURE`를 쓰므로 Pi 쪽 `result_rules.py`가 `FAILED`도 받게 고쳤다 (권지현 12/30) |
+| `decision` | `OK` · `NG` · `UNKNOWN`, 검사 중·실패는 `null` | `InferenceEvent.decision`. 실패를 NG로 보이지 않게 |
+| DB 변경 | 없음 | 기존 표를 읽기만 한다 |
+
+응답 예 (200)
+
+```json
+[
+  {"id": "13c6f960-f4a2-4170-a484-c29f73ff36a3", "status": "SUCCESS", "decision": "NG"},
+  {"id": "8f2e...", "status": "SUCCESS", "decision": "OK"}
+]
+```
+
+Pi 신호등 표시
+
+| 응답 | 신호등 |
+| --- | --- |
+| `PENDING`·`RUNNING` | 검사 중 (둘 다 꺼짐) |
+| `SUCCESS` + `OK` | 초록 "OK · 정상" |
+| `SUCCESS` + `NG` | 빨강 "NG · 이물" |
+| `SUCCESS` + `UNKNOWN` | 판정 보류 (둘 다 꺼짐) |
+| `FAILURE` | 오류 (둘 다 꺼짐) |
+| 응답 없음·형식 다름 | 오류 "Django 조회 실패" |
+
 ### API-05. `signup` — 회원가입 (`reg_account`)
 
 화면: 아이디·비밀번호 입력 → 회원가입 버튼. 서버: 아이디 중복 확인 → 비밀번호를 암호화해 저장. 가입하면 항상 작업자(`is_director = False`)다.
@@ -538,6 +591,7 @@ JS가 `fetch`로 부르고 JSON을 받는다. 안에서는 Django 기본 함수 
 `GET /dashboard/stats/?start=2026-11-28&end=2026-12-04`
 
 - 기간을 안 주면 **오늘 포함 최근 7일**, 최대 366일, 형식 `YYYY-MM-DD`. start가 end보다 늦으면 400
+- (12/31 16-4) 기간이 Gold와 같고(오늘까지 30일) 최신 `MartSnapshot` 검증이 통과면 **Gold 파일**(`daily_inspection_summary.json`·`daily_defect_summary.json`)을 읽는다. 응답에 `"source": "gold"`, `"gold": {"snapshot_id", "generated_at", "source_count"}`. 아니면 아래처럼 운영 DB (`"source": "db"`, `"gold": null`). `?source=db`로 운영 DB를 강제할 수 있다
 - **운영 DB에서 요청할 때마다 바로 집계**한다 (`kimchi/mart.py` `inspection_summary`·`defect_summary`). Mart 파일은 12/10부터 **Silver**를 읽어 만들고, 두 숫자가 같은지는 Mart 검증 **V8·V9**가 확인한다 → 화면 숫자 = Mart 숫자 (05 5-4, 07 7-2)
 - 오늘 현황(A-4)은 오늘 날짜 행이다. 오늘이 기간 안이면 `daily`에서 꺼내 쓴다 (12/10, 같은 날을 두 번 집계하지 않음). 데이터가 없는 날은 0으로 채운다
 
@@ -655,6 +709,9 @@ async function runInspect() {
 | id | 태그 | 이벤트 | JS 함수 | 부르는 API |
 | --- | --- | --- | --- | --- |
 | `folder_open` | `<input type="file" accept="image/*" multiple>` (12/15, 예전 `webkitdirectory`) | change | `uploadImages()` (`folder_name` = `upload` 고정, 같은 파일명 빼기 — 12/15 내 전체 목록과 비교) → `loadImageList("last")` (12/14) | API-03(전체) → API-02 → API-03(`?page=`) |
+| --- | --- | --- | --- | --- |
+| `camera_btn` (12/30) | `<button type="button">` | click | `shootAndInspect()` — 촬영 → 업로드(`folder_name` `camera`) → `loadImageList("last")` → 방금 올린 사진 선택 → `runInspect()` | CAM-02 → API-02 → API-03 `?page=` → API-04 → API-14 |
+| `camera_msg` (12/30) | `<p role="status">` | — | 단계 문구: 촬영하는 중 → 업로드하는 중 → 촬영 사진 이름. 오류: 촬영 서버 꺼짐·촬영 실패·업로드 오류 | 없음 |
 | `main_img`, `img_name` | `<img>`, `<p>` | — | `selectImage()` 안에서 표시 | 없음 |
 | `img_list` | `<ul>` | 페이지 열 때(로그인 상태) / 항목 click | `loadImageList(page)` (12/14 `?page=`, 없는 페이지면 1쪽) / `selectImage()` → 검사한 이미지면 `loadSavedResult()` | API-03 / 없음 · API-04(200) |
 | `img_count` (12/14) | `<span>` | — | `loadImageList()` 안에서 `count`장 표시 | 없음 |
@@ -698,6 +755,8 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 ---
 
 ## 7. FastAPI 상세 (ai_service)
+
+- 12/30부터 운영 AI 서버는 Jetson(`<JETSON_IP>:8001`, 컨테이너 `team-edge-ai`, 이미지 `team-edge-ai:onnx`)이다. 모델은 `kimchi_yolo_v4_1s.onnx`(11MB)를 ONNX Runtime CPU로 읽는다. AI-01·AI-02의 요청·응답 형식은 바뀌지 않았다(`/health`의 `device`는 `CPU`).
 
 | 항목 | 값 |
 | --- | --- |
@@ -759,6 +818,38 @@ id는 00·01 문서의 이름을 그대로 쓴다. 12/9 코드 기준으로 (제
 ```
 
 `device`는 GPU 또는 CPU. `mode`가 `dummy`면 `device` 없이 오고, `KIMCHI_MODEL_PATH`가 없거나 가중치를 못 읽어 가짜 결과를 돌려주는 상태다 (12/14). 시연·최종 점검 전에 `yolo`인지 먼저 본다.
+
+## 7-1. 장치 API (Windows 촬영 서버, 12/30)
+
+교안 16-03 STEP 6("AI 검사 버튼 한 번으로 새 사진 촬영")을 맞추려고 `win_camera.py`에 촬영 서버 모드를 더했다. 브라우저는 카메라를 직접 다룰 수 없어서, 같은 Windows PC에서 이 서버를 켜 두고 화면이 부른다.
+
+| 항목 | 값 |
+| --- | --- |
+| 실행 | Windows PowerShell `& $py .\win_camera.py --usb --serve` (`C:\Users\<사용자>\edge16-03-win`) |
+| 주소 | `http://127.0.0.1:18090` (이 PC 안에서만 받음) |
+| 허용하는 화면 | `http://localhost:18000`, `http://127.0.0.1:18000` (CORS) |
+| 인증 | 없음 (PC 밖에서 접속할 수 없음) |
+| 저장 | 찍을 때마다 `photos\<촬영ID>\original.jpg`·`meta.json`, `photos\sent\<촬영시각_ID앞8자리>.jpg` |
+
+### CAM-01. `GET /health`
+
+응답 (200)
+
+```json
+{"status": "ok", "input": "auto"}
+```
+
+### CAM-02. `POST /shoot`
+
+사진 한 장을 찍어 바로 돌려준다. 요청 본문은 없다.
+
+| 결과 | 응답 |
+| --- | --- |
+| 성공 | 200, 본문 = JPG, 헤더 `X-Sent-File: 20261230_152833_4f01c03b.jpg`, `X-Shot-Id: <촬영 UUID>` |
+| 촬영 실패 (카메라 없음 등) | 500 `{"error": "촬영 실패: 카메라 모델과 일련번호를 확인하세요. …"}` |
+| 서버 꺼짐 | 연결 안 됨 → 화면에 "촬영 서버에 연결할 수 없습니다" |
+
+- `X-Shot-Id`는 촬영 기록 번호이고, **검사 ID(job_id)와 다르다.** 검사 ID는 API-04가 새로 만든다 (교안 3-3 "단독 전송 시험용 ID와 검사 ID는 구분").
 
 ---
 
