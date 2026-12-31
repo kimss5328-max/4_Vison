@@ -29,6 +29,14 @@
 | 18-4 | 잘못된 파일 | `POST /predict` + `test_not_image.txt` | 400 `NOT_IMAGE` | 400 `{"error":{"code":"NOT_IMAGE",…}}` | 성공 | `18_json_4_predict_not_image_gpu_HTTP400.json` · `18_4_predict_not_image.png`(CPU 화면) |
 | 18-5 | GPU 사용 | `/health`의 `device` | `GPU` | `GPU` | 성공 | `18_json_1_health_gpu.json` |
 
+### 화면 그림 (Swagger, CPU)
+
+| 18-1 health | 18-2 이물 있음 요청 | 18-2 이물 있음 응답 |
+|---|---|---|
+| ![18-1 health](18_1_health_yolo.png) | ![18-2 요청](18_2a_predict_object_gpu_request.png) | ![18-2 응답](18_2b_predict_object_gpu_response.png) |
+| **18-3 이물 없음** | **18-4 잘못된 파일** | |
+| ![18-3 이물 없음](18_3_predict_no_object.png) | ![18-4 NOT_IMAGE](18_4_predict_not_image.png) | |
+
 ### 18-2 검출 상세 (이물 있음 사진, GPU)
 
 | No | class | label | confidence | box [x1,y1,x2,y2] | 정답과 비교 |

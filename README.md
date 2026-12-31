@@ -3,6 +3,8 @@
 학습한 이물검출 모델(YOLO)을 웹 검사 서비스로 연결하는 저장소입니다.
 검사 화면에서 사진을 올리면 Django(DRF)가 검사 요청을 접수하고, Celery worker가 AI 서버(FastAPI)에 추론을 맡긴 뒤 결과를 DB에 저장합니다. 화면은 결과가 나올 때까지 상태를 조회해 판정(OK·NG)과 검출된 이물을 보여 줍니다.
 
+16회차(12/31)부터는 **산업용 카메라로 촬영 → Jetson에서 추론 → Raspberry Pi 신호등 표시 → 대시보드(Lakehouse Gold)**까지 버튼 한 번으로 이어집니다.
+
 > **교과 7·8 최종본(10/21)은 [`kimchi_78/`](kimchi_78/) 폴더에 있습니다.**
 > 교과 7 라벨링 프로그램(`subject7_kimchi_labeling`)과 교과 8 객체검출 모듈(`subject8_kimchi_detection`) 10/21 발표 시점 그대로입니다.
 > 시연 동영상: https://www.youtube.com/watch?v=P24SH9Q0_8k
@@ -23,11 +25,17 @@
 ├─ model/
 │  └─ subject8_kimchi_detection/   YOLO 학습·평가 코드와 실험 기록
 ├─ scripts/                 실험 스크립트 (smoke_test·load_test)
+├─ k8s-monitoring/          K8s(minikube) 실행 설정 00~11 (DB·Redis·AI·Django·Worker·Prometheus·Grafana·HPA)
+├─ monitoring/              Prometheus 수집 설정·Grafana 대시보드 (compose용)
+├─ edge16-light/            Raspberry Pi 신호등 서버 (16회차)
+├─ .github/workflows/       GitHub Actions CI (ai-ci.yml: FastAPI 빌드·검사)
+├─ ci/                      CI에서 쓰는 FastAPI 검사 도구 (probe.py)
+├─ deploy/                  CI 통과 이미지를 EC2에 배포하는 스크립트 (send·update·watch)
 ├─ docs/
 │  ├─ 작업문서/             진행 중 문서 (요구사항·데이터·KPI·ERD·API·실행검증 등)
 │  └─ 최종산출물/           제출용 문서
 ├─ kimchi_78/               교과 7·8 최종본 (10/21)
-├─ docker-compose.yml       컨테이너 5개 실행 설정
+├─ docker-compose.yml       컨테이너 5개 실행 설정 (worker는 Celery Beat 포함, 12/31)
 └─ .env.example             실행 설정 예시 (복사해서 .env로 사용)
 ```
 
@@ -52,6 +60,35 @@
 [worker]  판정(OK·NG) → DB 저장 (SUCCESS / FAILED)
 
 [검사 화면] 1초마다 GET /inspector/inspect/<job_id>/ → 끝나면 결과 표시
+```
+
+### 2-1. 엣지 연동 흐름 (16회차, 12/31)
+
+```text
+[검사 화면] "카메라 촬영 후 검사" 버튼
+   │ http://127.0.0.1:18090/shoot
+   ▼
+[Windows 촬영 서버] win_camera.py → 산업용 카메라 촬영 (센서 ROI 적용)
+   │ 사진 업로드 (folder_name: camera) → 검사 접수
+   ▼
+[Django → Redis → worker]  위 흐름과 같음
+   │
+   ▼
+[Jetson] FastAPI <JETSON_IP>:8001 → YOLO 추론
+   │
+   ▼
+[worker]  판정 → PostgreSQL 저장
+   │
+   ├─▶ [검사 화면] OK·NG 표시
+   └─▶ [Raspberry Pi] GET /api/jobs/ (SSH 터널) → 신호등 (같은 검사 ID)
+```
+
+### 2-2. 대시보드 자동 갱신 (Lakehouse, 12/31)
+
+```text
+[worker 안 Celery Beat] 60초마다 → DB 결과를 Bronze(JSONL) → Silver(Parquet) → Gold(마트)로 갱신
+   (새 검사가 없으면 건너뜀)
+[대시보드] 30초마다 /dashboard/stats/ → 최근 30일은 Gold 기준, 그 밖의 기간은 DB에서 바로 계산
 ```
 
 - 상태: `PENDING`(대기) → `RUNNING`(처리 중) → `SUCCESS`(완료) / `FAILED`(실패)
@@ -112,6 +149,35 @@ docker compose run --rm django python manage.py createsuperuser
 > ⚠️ `docker compose down -v`는 쓰지 않습니다. DB 데이터가 지워집니다.
 > 다른 실습 컨테이너가 8000·8001·5433·6379 포트를 쓰고 있으면 먼저 멈춥니다.
 
+### 3-4. Kubernetes (minikube)로 실행
+
+13회차부터는 K8s로도 실행합니다. 클러스터 `kimchi-k8s`, Namespace `kimchi`.
+
+```bash
+k() { minikube -p kimchi-k8s kubectl -- --context=kimchi-k8s "$@"; }
+k -n kimchi get pods                              # 모두 Running
+k -n kimchi port-forward svc/django 18000:8000    # 검사 화면 http://localhost:18000/inspector/
+```
+
+처음 배포하는 순서(모델 복사·Secret·yaml 00~11): [`k8s-monitoring/README.md`](k8s-monitoring/README.md)
+
+> ⚠️ 이미 돌아가는 클러스터에 `k apply -f k8s-monitoring/08-worker.yaml`을 다시 하지 않습니다. `set env`로 바꾼 `AI_SERVICE_URL`(Jetson 주소)과 `set image`로 바꾼 이미지가 처음 값으로 돌아갑니다. worker 명령만 바꿀 때는 `k patch`를 씁니다.
+> worker 명령은 `celery -A config worker -B -s /tmp/celerybeat-schedule -l info`입니다 (`-B` = 대시보드 자동 갱신용 Beat, 12/31).
+
+### 3-5. 엣지 연동 실행 (카메라 · Jetson · Pi, 16회차)
+
+| 창 | 하는 일 | 포트 |
+|---|---|---|
+| WSL 창 1 | Django port-forward | 18000 |
+| WSL 창 2 | Pi 터널 (`-R 18000`, `-L 18080`) | 18080 |
+| WSL 창 3 | Pi 접속 → `edge16-light/app.py` | Pi 8080 |
+| PowerShell | 촬영 서버 `win_camera.py --serve` | 18090 |
+| Chrome | 검사 화면 + Pi 신호등(`http://127.0.0.1:18080`) | — |
+
+- Jetson의 AI 서버(8001)는 이미 켜져 있고, worker의 `AI_SERVICE_URL`이 Jetson 주소여야 합니다.
+- `win_camera.py`는 카메라 SDK가 필요해 **Git에 올리지 않고 각자 Windows PC(`edge16-03-win`)에 둡니다.** 카메라 ROI 값은 Galaxy Viewer에서 잡은 값을 파일 안 `DEFAULT_ROI`에 넣습니다. 촬영 서버를 켤 때는 Galaxy Viewer를 닫아 둡니다.
+- 켜는 순서·확인 방법·막힐 때: [`docs/작업문서/16_엣지연동_실행가이드.md`](docs/작업문서/16_엣지연동_실행가이드.md)
+
 ---
 
 ## 4. 동작 확인
@@ -141,7 +207,7 @@ curl http://127.0.0.1:8001/health
 | GET | `/inspector/images/` | 올린 사진 목록 |
 | POST | `/inspector/inspect/` | 검사 접수 → **202** `{job_id, status: "PENDING"}` |
 | GET | `/inspector/inspect/<job_id>/` | 검사 상태·결과 조회 |
-| GET | `/dashboard/stats/` | 대시보드 통계 |
+| GET | `/dashboard/stats/` | 대시보드 통계. 최근 30일이면 Lakehouse Gold 기준(`source: "gold"`, `gold` 안에 스냅샷 번호·갱신 시각·결과 수), 그 밖은 DB에서 계산(`source: "db"`) (12/31) |
 | GET | `/health/` | Django가 DB·Redis에 닿는지 (`ok`/`fail`, 로그인 없음) |
 | GET | `/api/jobs/` | 최근 검사 10건 `id`·`status`·`decision` (Raspberry Pi 신호등용, `Bearer PI_READ_TOKEN`, 12/30) |
 
@@ -173,6 +239,16 @@ curl http://127.0.0.1:8001/health
 
 사용법: [`scripts/README.md`](scripts/README.md)
 
+## 6-1. 모니터링 · CI/CD
+
+| 항목 | 내용 |
+|---|---|
+| 모니터링 | Prometheus가 Django·worker·FastAPI(Jetson 포함) 지표를 모으고 Grafana 대시보드로 봅니다. compose는 `monitoring/`, K8s는 `k8s-monitoring/09·10` |
+| CI | `ai_service/`·`ci/`·`deploy/`가 바뀐 push에서 GitHub Actions(`ai-ci.yml`)가 FastAPI를 빌드하고 `ci/probe.py`로 검사 |
+| CD | CI가 통과하면 `deploy/watch.sh`가 확인하고 EC2에 배포 (`send.sh` → `update.sh`) |
+
+자세한 내용: [`docs/최종산출물/10_시스템모니터링및최적화보고서.md`](docs/최종산출물/10_시스템모니터링및최적화보고서.md), [`docs/최종산출물/12_서비스배포및운영보고서.md`](docs/최종산출물/12_서비스배포및운영보고서.md)
+
 ---
 
 ## 7. 문서
@@ -201,7 +277,9 @@ yolo val model=models/final/final_best.pt data=configs/dataset.yaml split=val im
 
 ## 9. 데이터 보안 및 NDA 지침
 
-* 기업 제공 원본 데이터셋(`.jpg`, `.png`, `.txt`), 학습 가중치(`.pt`), 시각화 결과물은 보안 및 NDA 규정에 따라 Git 추적에서 제외됩니다.
+* 기업 제공 원본 데이터셋(`.jpg`, `.png`, `.txt`), 학습 가중치(`.pt`·`.onnx`), 시각화 결과물은 보안 및 NDA 규정에 따라 Git 추적에서 제외됩니다.
 * `.env`(비밀 키·DB 비밀번호), `db.sqlite3`, `.venv/`, 업로드 사진(`drf/media/`), Lakehouse 산출물(`drf/lake/`), 실험 결과(`scripts/results/`)도 Git에 올리지 않습니다.
 * 팀원은 `.env.example`을 복사해 각자 `.env`를 만듭니다.
 * 캡처에 김치 사진이 보이면 흐리게, 토큰·쿠키·비밀번호가 보이면 가린 뒤 공유합니다.
+* 문서와 캡처에 Jetson·Raspberry Pi의 실제 IP, 계정 비밀번호, SSH 키를 쓰지 않습니다. `<JETSON_IP>`, `<PI_IP>`로 적습니다 (12/31).
+* 카메라로 찍은 사진(Windows `photos\`)은 Git에 올리지 않습니다. 문서의 카메라 검사 그림은 배추 이미지를 가리고 AI 검출 박스·라벨만 남깁니다 (12/31).

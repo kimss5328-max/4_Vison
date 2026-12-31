@@ -36,6 +36,14 @@ KIMCHI_MODEL_PATH=<압축 푼 폴더>/handoff_v4_1s/kimchi_yolo_v4_1s.pt uvicorn
 - **이물 없음 확인은 생략 (팀 합의, 12/9).** 데이터셋에 이물 없는 사진이 없다: `data/final` 900장 모두 라벨 있음(빈 라벨 0장), 처음 라벨에서는 고무장갑 조각도 1번(플라스틱·돌·금속)으로 붙어 있어 라벨로 구분 불가. 직접 촬영도 하지 않기로 함.
 - 사진 B는 v4_1 기준 "검출 없음"이었지만 v4_1s에서는 병해 1개(0.2536)가 나와 검출 없음 확인용으로 쓸 수 없다.
 
+### 화면 그림 (Swagger)
+
+| health v4_1s | 사진 A 요청 | 사진 A 응답 |
+|---|---|---|
+| ![health v4_1s](5_1_health_v41s.png) | ![사진 A 요청](5_2a_predict_A_v41s_request.png) | ![사진 A 응답](5_2b_predict_A_v41s_response.png) |
+| **사진 B 요청** | **사진 B 응답** | |
+| ![사진 B 요청](5_3a_predict_B_v41s_request.png) | ![사진 B 응답](5_3b_predict_B_v41s_response.png) | |
+
 ### 사진 A 검출 목록 (GPU, conf ≥ 0.10)
 
 | class | label | confidence | box |
